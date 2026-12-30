@@ -1,0 +1,15 @@
+{
+  "name": "brand-glass",
+  "base": "default",
+  "mode": "system",
+  "brand": "#0559ff",
+  "overrides": {
+    "BgLayout": "#101018"
+  },
+  "appearance": {
+    "background": "background.png",
+    "opacity": 0.88,
+    "vibrancy": "glass",
+    "blur": 16
+  }
+}

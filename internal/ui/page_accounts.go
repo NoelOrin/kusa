@@ -1,0 +1,156 @@
+package ui
+
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/field"
+	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
+
+	"github.com/NoelOrin/kusa/internal/ui/i18n"
+)
+
+// viewAccounts 绘制账号管理页：账号列表、切换/注销与登录表单。
+func (s *State) viewAccounts(c *ui.Context) {
+	tk := lobetheme.TokensOf(c)
+	if !s.accountsLoaded && !s.accountsLoading && s.Commands.ListAccounts != nil {
+		s.loadAccounts()
+	}
+	uiCard(c, s.tr(i18n.AccountsTitle), func() {
+		if len(s.Accounts) == 0 {
+			uiHint(c, s.tr(i18n.AccountsEmpty))
+			return
+		}
+		for _, acc := range s.Accounts {
+			acc := acc
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+				uiAvatar(c, acc.Username, 32)
+				ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+						ui.Text(c, acc.Username).FontSize(14).FontWeight(600).TextColor(tk.Text).SingleLine()
+						if acc.ID == s.ActiveAccountID {
+							ui.Text(c, s.tr(i18n.AccountActive)).FontSize(11).FontWeight(600).TextColor(tk.Primary)
+						}
+					})
+					ui.Text(c, s.accountMethodLabel(acc.Method)+" · "+acc.UUID).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
+				})
+				if acc.ID != s.ActiveAccountID {
+					use := uiButtonSecondary(c, s.tr(i18n.AccountUse))
+					if use.Clicked() {
+						s.setActiveAccount(acc.ID)
+					}
+				}
+				skin := uiButtonSecondary(c, s.tr(i18n.AccountSkinView))
+				if skin.Clicked() {
+					s.loadAccountSkin(acc.ID)
+				}
+				out := uiButtonSecondary(c, s.tr(i18n.AccountLogout))
+				if out.Clicked() {
+					s.logoutAccount(acc.ID)
+				}
+			})
+		}
+	})
+
+	uiCard(c, s.tr(i18n.AccountSkinTitle), func() {
+		if s.skinFor == "" {
+			uiHint(c, s.tr(i18n.AccountSkinHint))
+			return
+		}
+		var account AccountView
+		found := false
+		for _, acc := range s.Accounts {
+			if acc.ID == s.skinFor {
+				account, found = acc, true
+				break
+			}
+		}
+		if !found {
+			uiHint(c, s.tr(i18n.AccountSkinHint))
+			return
+		}
+		uiLabel(c, s.tr(i18n.AccountSkinCurrent)+" · "+account.Username)
+		if s.skinLoading {
+			uiHint(c, s.tr(i18n.AccountSkinLoading))
+		} else {
+			model := s.tr(i18n.AccountSkinModelClassic)
+			if s.AccountSkin.Model == "slim" {
+				model = s.tr(i18n.AccountSkinModelSlim)
+			}
+			s.detailRow(c, i18n.AccountSkinSource, s.accountMethodLabel(account.Method))
+			s.detailRow(c, i18n.AccountSkinModel, model)
+			if s.AccountSkin.TextureURL != "" {
+				s.detailRow(c, i18n.AccountSkinTexture, s.AccountSkin.TextureURL)
+			}
+		}
+		uiDivider(c)
+		if account.Method != "microsoft" {
+			uiHint(c, s.tr(i18n.AccountSkinUploadUnsupported))
+			return
+		}
+		uiLabel(c, s.tr(i18n.AccountSkinModel))
+		field.Select(c, &s.AccountSkinDraft.Model, field.SelectProps{Variant: field.InputFilled,
+			Options: []field.SelectOption{
+				{Value: "classic", Label: s.tr(i18n.AccountSkinModelClassic)},
+				{Value: "slim", Label: s.tr(i18n.AccountSkinModelSlim)},
+			},
+		})
+		label := s.tr(i18n.AccountSkinUpload)
+		if s.skinUploading {
+			label = s.tr(i18n.AccountSkinUploading)
+		}
+		upload := uiButton(c, label, 32)
+		if upload.Clicked() {
+			s.uploadAccountSkin(account.ID)
+		}
+		uiHint(c, s.tr(i18n.AccountSkinUploadHint))
+	})
+
+	uiCard(c, s.tr(i18n.AccountLoginTitle), func() {
+		ui.Column(c).FillWidth().Gap(4).Children(func() {
+			uiLabel(c, s.tr(i18n.AccountMethod))
+			field.Select(c, &s.AccountDraft.Method, field.SelectProps{Variant: field.InputFilled,
+				Options: []field.SelectOption{
+					{Value: "offline", Label: s.tr(i18n.AccountMethodOffline)},
+					{Value: "microsoft", Label: s.tr(i18n.AccountMethodMicrosoft)},
+					{Value: "yggdrasil", Label: s.tr(i18n.AccountMethodYggdrasil)},
+				},
+			})
+		})
+		switch s.AccountDraft.Method {
+		case "offline":
+			s.formField(c, i18n.AccountUsername, func() {
+				field.Input(c, &s.AccountDraft.Username, field.InputProps{Variant: field.InputFilled, Placeholder: s.tr(i18n.AccountUsernamePlaceholder)})
+			})
+			uiHint(c, s.tr(i18n.AccountOfflineHint))
+		case "microsoft":
+			uiHint(c, s.tr(i18n.AccountMicrosoftHint))
+		case "yggdrasil":
+			s.formField(c, i18n.AccountUsername, func() {
+				field.Input(c, &s.AccountDraft.Username, field.InputProps{Variant: field.InputFilled, Placeholder: s.tr(i18n.AccountUsernamePlaceholder)})
+			})
+			s.formField(c, i18n.AccountPassword, func() {
+				field.Input(c, &s.AccountDraft.Password, field.InputProps{Variant: field.InputFilled, Placeholder: s.tr(i18n.AccountPasswordPlaceholder)})
+			})
+			s.formField(c, i18n.AccountServer, func() {
+				field.Input(c, &s.AccountDraft.Server, field.InputProps{Variant: field.InputFilled, Placeholder: s.tr(i18n.AccountServerPlaceholder)})
+			})
+		}
+		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
+			btn := uiButton(c, s.tr(i18n.AccountLogin), 32)
+			if btn.Clicked() {
+				s.loginAccount()
+			}
+		})
+	})
+}
+
+// accountMethodLabel 返回认证方式的中文展示名。
+func (s *State) accountMethodLabel(method string) string {
+	switch method {
+	case "microsoft":
+		return s.tr(i18n.AccountMethodMicrosoft)
+	case "yggdrasil":
+		return s.tr(i18n.AccountMethodYggdrasil)
+	default:
+		return s.tr(i18n.AccountMethodOffline)
+	}
+}

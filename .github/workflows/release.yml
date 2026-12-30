@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: auto
+
+jobs:
+  check:
+    name: vet + test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify tag branch
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          if [[ "$version" == *-alpha.* ]]; then
+            branch=develop
+          else
+            branch=release
+          fi
+          git fetch --no-tags origin "+refs/heads/${branch}:refs/remotes/origin/${branch}"
+          if ! git merge-base --is-ancestor HEAD "refs/remotes/origin/${branch}"; then
+            echo "::error::tag ${tag} 必须位于 ${branch} 分支"
+            exit 1
+          fi
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: go vet ./...
+      - run: go test ./...
+
+  build:
+    name: package ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: windows, goarch: amd64 }
+          - { goos: windows, goarch: arm64 }
+          - { goos: darwin, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag ${tag} 不符合 v<semver>"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-alpha.* ]]; then
+            echo "channel=alpha" >> "$GITHUB_OUTPUT"
+          elif [[ "$version" == *-rc.* ]]; then
+            echo "channel=rc" >> "$GITHUB_OUTPUT"
+          elif [[ "$version" == *-* ]]; then
+            echo "::error::tag ${tag} 的后缀只支持 -alpha.N 或 -rc.N"
+            exit 1
+          else
+            echo "channel=stable" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and package
+        id: package
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          bin=kusa
+          if [ "$GOOS" = windows ]; then bin=kusa.exe; fi
+          pkg="kusa-${VERSION}-${GOOS}-${GOARCH}"
+          mkdir -p "dist/${pkg}"
+          go build -trimpath -ldflags="-s -w -X github.com/NoelOrin/kusa/internal/cli.Version=${VERSION}" -o "dist/${pkg}/${bin}" ./cmd/kusa
+          cp README.md LICENSE "dist/${pkg}/"
+          if [ "$GOOS" = windows ]; then
+            (cd dist && zip -qr "${pkg}.zip" "${pkg}")
+            echo "artifact=dist/${pkg}.zip" >> "$GITHUB_OUTPUT"
+          else
+            tar -czf "dist/${pkg}.tar.gz" -C dist "${pkg}"
+            echo "artifact=dist/${pkg}.tar.gz" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kusa-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ steps.package.outputs.artifact }}
+          if-no-files-found: error
+
+  publish:
+    name: publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Resolve channel
+        id: channel
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag ${tag} 不符合 v<semver>"
+            exit 1
+          fi
+          if [[ "$version" == *-alpha.* ]]; then
+            channel=alpha; prerelease=true
+          elif [[ "$version" == *-rc.* ]]; then
+            channel=rc; prerelease=false
+          elif [[ "$version" == *-* ]]; then
+            echo "::error::tag ${tag} 的后缀只支持 -alpha.N 或 -rc.N"
+            exit 1
+          else
+            channel=stable; prerelease=false
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "channel=${channel}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${prerelease}" >> "$GITHUB_OUTPUT"
+      - name: Generate checksums
+        shell: bash
+        run: |
+          cd dist
+          find . -maxdepth 1 -type f \( -name '*.zip' -o -name '*.tar.gz' \) -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.channel.outputs.version }}
+          CHANNEL: ${{ steps.channel.outputs.channel }}
+          PRERELEASE: ${{ steps.channel.outputs.prerelease }}
+        shell: bash
+        run: |
+          title="kusa ${VERSION}"
+          if [ "$CHANNEL" = "alpha" ]; then title="kusa ${VERSION} (alpha)"; fi
+          args=(release create "$GITHUB_REF_NAME" dist/*.zip dist/*.tar.gz dist/SHA256SUMS.txt --title "$title" --generate-notes)
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease --latest=false)
+          else
+            args+=(--latest)
+          fi
+          gh "${args[@]}"
