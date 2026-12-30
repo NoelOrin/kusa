@@ -88,6 +88,7 @@ kusa 是一款面向 Minecraft 玩家的桌面启动器，界面采用和风点�
 
 - 遇到问题或有建议：[Issues](https://github.com/NoelOrin/kusa/issues)
 - 查看版本与更新日志：[Releases](https://github.com/NoelOrin/kusa/releases)
+- 使用与功能说明：[文档站](https://noelorin.github.io/kusa/)
 - 参与开发、构建与发布流程：[开发文档](docs/development.md)
 
 ---

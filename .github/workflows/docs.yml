@@ -5,6 +5,7 @@ on:
     branches: [release, develop]
     paths:
       - 'docs/**'
+      - 'README.md'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/docs.yml'
@@ -12,9 +13,11 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: docs-${{ github.ref }}
+  group: pages
   cancel-in-progress: true
 
 jobs:
@@ -32,8 +35,20 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm docs:build
-      - uses: actions/upload-artifact@v4
+        env:
+          DOCS_BASE: /kusa/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
         with:
-          name: kusa-docs
           path: docs/.vitepress/dist
-          if-no-files-found: error
+
+  deploy:
+    name: deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
