@@ -48,15 +48,13 @@ jobs:
   build:
     name: package ${{ matrix.goos }}/${{ matrix.goarch }}
     needs: check
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { goos: windows, goarch: amd64 }
-          - { goos: windows, goarch: arm64 }
-          - { goos: darwin, goarch: amd64 }
-          - { goos: darwin, goarch: arm64 }
+          - { goos: windows, goarch: amd64, runner: ubuntu-latest }
+          - { goos: darwin, goarch: arm64, runner: macos-latest }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -84,7 +82,7 @@ jobs:
           else
             echo "channel=stable" >> "$GITHUB_OUTPUT"
           fi
-      - name: Build and package
+      - name: Build
         id: package
         shell: bash
         env:
@@ -92,19 +90,38 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          bin=kusa
-          if [ "$GOOS" = windows ]; then bin=kusa.exe; fi
-          pkg="kusa-${VERSION}-${GOOS}-${GOARCH}"
-          mkdir -p "dist/${pkg}"
-          go build -trimpath -ldflags="-s -w -X github.com/NoelOrin/kusa/internal/cli.Version=${VERSION}" -o "dist/${pkg}/${bin}" ./cmd/kusa
-          cp README.md LICENSE "dist/${pkg}/"
+          mkdir -p dist
+          ldflags="-s -w -X github.com/NoelOrin/kusa/internal/cli.Version=${VERSION}"
           if [ "$GOOS" = windows ]; then
-            (cd dist && zip -qr "${pkg}.zip" "${pkg}")
-            echo "artifact=dist/${pkg}.zip" >> "$GITHUB_OUTPUT"
+            artifact="dist/kusa-${VERSION}-windows-${GOARCH}.exe"
+            go build -trimpath -ldflags="${ldflags}" -o "${artifact}" ./cmd/kusa
           else
-            tar -czf "dist/${pkg}.tar.gz" -C dist "${pkg}"
-            echo "artifact=dist/${pkg}.tar.gz" >> "$GITHUB_OUTPUT"
+            app="dist/kusa.app"
+            mkdir -p "${app}/Contents/MacOS"
+            go build -trimpath -ldflags="${ldflags}" -o "${app}/Contents/MacOS/kusa" ./cmd/kusa
+            cat > "${app}/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleName</key><string>kusa</string>
+          <key>CFBundleDisplayName</key><string>kusa</string>
+          <key>CFBundleIdentifier</key><string>com.noelorin.kusa</string>
+          <key>CFBundleVersion</key><string>${VERSION}</string>
+          <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+          <key>CFBundleExecutable</key><string>kusa</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>LSMinimumSystemVersion</key><string>11.0</string>
+          <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+            stage="dist/stage"
+            mkdir -p "${stage}"
+            cp -R "${app}" "${stage}/"
+            ln -s /Applications "${stage}/Applications"
+            artifact="dist/kusa-${VERSION}-darwin-${GOARCH}.dmg"
+            hdiutil create -volname "kusa ${VERSION}" -srcfolder "${stage}" -ov -format UDZO "${artifact}"
           fi
+          echo "artifact=${artifact}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: kusa-${{ matrix.goos }}-${{ matrix.goarch }}
@@ -147,7 +164,7 @@ jobs:
         shell: bash
         run: |
           cd dist
-          find . -maxdepth 1 -type f \( -name '*.zip' -o -name '*.tar.gz' \) -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create GitHub Release
         env:
@@ -159,7 +176,8 @@ jobs:
         run: |
           title="kusa ${VERSION}"
           if [ "$CHANNEL" = "alpha" ]; then title="kusa ${VERSION} (alpha)"; fi
-          args=(release create "$GITHUB_REF_NAME" dist/*.zip dist/*.tar.gz dist/SHA256SUMS.txt --title "$title" --generate-notes)
+          mapfile -d '' files < <(find dist -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -print0 | sort -z)
+          args=(release create "$GITHUB_REF_NAME" "${files[@]}" dist/SHA256SUMS.txt --title "$title" --generate-notes)
           if [ "$PRERELEASE" = "true" ]; then
             args+=(--prerelease --latest=false)
           else

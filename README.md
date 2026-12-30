@@ -54,8 +54,8 @@ kusa 是一款面向 Minecraft 玩家的桌面启动器，界面采用和风点�
 
 | 系统 | 架构 | 产物 |
 | --- | --- | --- |
-| Windows | amd64 / arm64 | `kusa-<版本>-windows-<架构>.zip` |
-| macOS | amd64 / arm64 | `kusa-<版本>-darwin-<架构>.tar.gz` |
+| Windows | amd64 | `kusa-<版本>-windows-amd64.exe` |
+| macOS | arm64 | `kusa-<版本>-darwin-arm64.dmg` |
 
 每个 Release 附带 `SHA256SUMS.txt`，下载后可校验文件完整性。
 

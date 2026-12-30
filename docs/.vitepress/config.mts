@@ -18,7 +18,7 @@ export default defineConfig({
       { text: '指南', link: '/guide/' },
       { text: '更新', link: '/guide/updates' },
       { text: '开发', link: '/development' },
-      { text: '下载', link: 'https://github.com/NoelOrin/kusa/releases' },
+      { text: '下载', link: '/guide/install' },
     ],
     sidebar: {
       '/guide/': [

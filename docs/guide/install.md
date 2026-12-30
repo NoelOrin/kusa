@@ -1,20 +1,24 @@
 # 下载与安装
 
+<Downloads />
+
 ## 系统与架构
 
-kusa 支持 Windows 与 macOS，均为 amd64 / arm64 双架构，单个可执行文件，无需安装 WebView。
+kusa 支持 Windows（amd64）与 macOS（arm64），单个可执行文件，无需安装 WebView。
 
 | 系统 | 架构 | 产物 |
 | --- | --- | --- |
-| Windows | amd64 / arm64 | `kusa-<版本>-windows-<架构>.zip`（内含 `kusa.exe`） |
-| macOS | amd64 / arm64 | `kusa-<版本>-darwin-<架构>.tar.gz`（内含 `kusa`） |
+| Windows | amd64 | `kusa-<版本>-windows-amd64.exe` |
+| macOS | arm64 | `kusa-<版本>-darwin-arm64.dmg`（内含 `kusa.app`） |
 
-## 下载
+## 产物命名格式
 
-前往 [GitHub Releases](https://github.com/NoelOrin/kusa/releases) 选择版本：
+| 平台 | 产物名 |
+| --- | --- |
+| Windows x64 | `kusa-<版本>-windows-amd64.exe` |
+| macOS Apple Silicon | `kusa-<版本>-darwin-arm64.dmg` |
 
-- **稳定版**：`rc` 与正式版，日常使用选它；
-- **开发版**：`alpha` 预发布，想尝鲜新功能时选它。
+其中 `<版本>` 是去掉前缀 `v` 的 tag，例如 `0.1.0-rc.1`、`0.1.0-alpha.1`、`0.1.0`。
 
 每个 Release 附带 `SHA256SUMS.txt`。下载后在同一目录校验：
 
@@ -28,7 +32,7 @@ sha256sum -c SHA256SUMS.txt
 
 ## 首次启动
 
-1. 解压压缩包到任意目录，运行 `kusa` / 双击 `kusa.exe`；
+1. Windows 直接运行下载的 `.exe`；macOS 打开 `.dmg`，将 `kusa.app` 拖入「应用程序」后运行；
 2. 在「账号」页添加离线、Microsoft 或 Yggdrasil 账号；
 3. 在「下载」页选择游戏版本与加载器，或导入已有整合包；
 4. 在「实例」页调整内存与 Java 设置；

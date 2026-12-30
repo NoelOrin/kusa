@@ -99,7 +99,7 @@ GOOS=windows go build ./...
 
 ## 发布
 
-推送 tag 触发 `.github/workflows/release.yml`：先跑检查，再交叉构建 Windows（amd64/arm64）与 macOS（amd64/arm64）产物、
+推送 tag 触发 `.github/workflows/release.yml`：先跑检查，再交叉构建 Windows（amd64）与 macOS（arm64）产物、
 生成 `SHA256SUMS.txt` 并创建 GitHub Release。版本号经 `-ldflags -X` 注入 `internal/cli.Version`。
 
 双版本轨道：
