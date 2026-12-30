@@ -10,5 +10,10 @@
   "devDependencies": {
     "vitepress": "^1.6.4"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
 }
