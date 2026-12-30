@@ -102,6 +102,10 @@ GOOS=windows go build ./...
 推送 tag 触发 `.github/workflows/release.yml`：先跑检查，再交叉构建 Windows（amd64）与 macOS（arm64）产物、
 生成 `SHA256SUMS.txt` 并创建 GitHub Release。版本号经 `-ldflags -X` 注入 `internal/cli.Version`。
 
+macOS 包把 `docs/public/brand/icon.png` 打成 `AppIcon.icns` 并写入 `Info.plist` 的 `CFBundleIconFile`，
+再用 `scripts/dmg-settings.py`（dmgbuild）生成带品牌背景、图标布局和卷图标的 DMG；
+Windows 图标资源随 `cmd/kusa/rsrc_windows_amd64.syso` 链接进可执行文件。
+
 双版本轨道：
 
 | tag | 渠道 | GitHub Release |
