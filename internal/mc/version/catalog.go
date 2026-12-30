@@ -40,10 +40,11 @@ type CatalogOptions struct {
 
 // Summary 是清单目录中的单个版本条目。
 type Summary struct {
-	ID   string `json:"id"`
-	Type string `json:"type"`
-	URL  string `json:"url"`
-	SHA1 string `json:"sha1"`
+	ID          string `json:"id"`
+	Type        string `json:"type"`
+	URL         string `json:"url"`
+	SHA1        string `json:"sha1"`
+	ReleaseTime string `json:"releaseTime,omitempty"`
 }
 
 // ManifestList 是 version_manifest_v2.json 的内容。
@@ -84,6 +85,11 @@ func (c *Catalog) Stale() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.stale
+}
+
+// SetDownloadSource 更新版本列表下载源（official 优先官方，其余优先镜像）。
+func (c *Catalog) SetDownloadSource(source string) {
+	c.downloadSource = source
 }
 
 // List 按候选源顺序拉取版本清单目录并缓存；全部失败时回退上次缓存并置 Stale。

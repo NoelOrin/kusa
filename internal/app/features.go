@@ -235,7 +235,7 @@ func (a *App) cmdSearchComp(ctx context.Context, q ui.CompQuery) ([]ui.CompProje
 	}
 	result, err := a.comp.Search(ctx, comp.Query{
 		Source: src, Search: q.Search, ProjectType: projectType,
-		GameVersion: q.GameVersion, Loader: q.Loader, Sort: q.Sort,
+		GameVersion: q.GameVersion, Loader: q.Loader, Categories: q.Categories, Sort: q.Sort,
 		Page: q.Page, PageSize: q.PageSize,
 	})
 	if err != nil {
@@ -257,8 +257,9 @@ func (a *App) cmdSearchComp(ctx context.Context, q ui.CompQuery) ([]ui.CompProje
 // compProjectView 把项目模型转成 UI 只读视图。
 func compProjectView(p comp.Project, favorite bool) ui.CompProjectView {
 	return ui.CompProjectView{
-		Source: string(p.Source), ID: p.ID, Slug: p.Slug, Title: p.Title,
-		Summary: p.Summary, Downloads: p.Downloads, Favorite: favorite,
+		Source: string(p.Source), ID: p.ID, ProjectType: string(p.Type), Slug: p.Slug, Title: p.Title,
+		Summary: p.Summary, IconURL: p.IconURL, Categories: p.Categories,
+		Downloads: p.Downloads, UpdatedAt: p.UpdatedAt.Unix(), Favorite: favorite,
 	}
 }
 
@@ -279,7 +280,9 @@ func (a *App) cmdCompFiles(ctx context.Context, source, projectID string) ([]ui.
 	for _, f := range files {
 		views = append(views, ui.CompFileView{
 			Source: string(f.Source), ID: f.ID, Name: f.Name, Version: f.Version,
+			ReleaseType:  releaseTypeLabel(f.ReleaseType),
 			GameVersions: f.GameVersions, Loaders: f.Loaders, Size: f.Size,
+			PublishedAt: f.PublishedAt.Unix(),
 		})
 	}
 	return views, nil
@@ -304,7 +307,9 @@ func (a *App) cmdCompFavorites(ctx context.Context) ([]ui.CompProjectView, error
 			}
 			continue
 		}
-		views = append(views, compProjectView(p, true))
+		view := compProjectView(p, true)
+		view.Group = f.Group
+		views = append(views, view)
 	}
 	if len(views) == 0 && firstErr != nil {
 		return nil, firstErr
@@ -386,14 +391,19 @@ func (a *App) cmdInstallComp(ctx context.Context, source, projectType, projectID
 		a.tasks.Finish(task, err)
 		return err
 	}
-	layout := instance.LayoutFor(filepath.Join(a.InstancesDir, inst.Name), inst)
+	dir, err := a.instances.Dir(inst.Name)
+	if err != nil {
+		a.tasks.Finish(task, err)
+		return err
+	}
+	layout := instance.LayoutFor(dir, inst)
 	if pt == comp.World {
 		dest := filepath.Join(a.CacheDir, "downloads", file.Name)
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			a.tasks.Finish(task, err)
 			return fmt.Errorf("app: 创建世界下载目录失败: %w", err)
 		}
-		err = a.downloader.Download(ctx, net.Task{
+		err = a.downloader.Download(taskCtx, net.Task{
 			URL: file.URL, SHA1: file.SHA1, Size: file.Size, Dest: dest,
 			OnProgress: func(p net.Progress) {
 				a.tasks.Update(task, "", p.BytesDone, p.BytesTotal, float64(p.Speed))
@@ -404,7 +414,7 @@ func (a *App) cmdInstallComp(ctx context.Context, source, projectType, projectID
 			return fmt.Errorf("app: 下载世界失败: %w", err)
 		}
 		a.tasks.Update(task, "导入世界", file.Size, file.Size, 0)
-		err = a.cmdImportSave(ctx, instanceName, dest)
+		err = a.cmdImportSave(taskCtx, instanceName, dest)
 		a.tasks.Finish(task, err)
 		return err
 	}
@@ -417,12 +427,17 @@ func (a *App) cmdInstallComp(ctx context.Context, source, projectType, projectID
 	case comp.DataPack:
 		destDir = filepath.Join(layout.GameDir, "datapacks")
 	}
-	plan, err := a.comp.ResolveDependencies(taskCtx, file, comp.DepOptions{
-		GameVersion: gameVersion, Loader: loader,
-	})
-	if err != nil {
-		a.tasks.Finish(task, err)
-		return err
+	var plan comp.InstallPlan
+	if a.configSnapshot().Manage.AutoInstallDeps {
+		plan, err = a.comp.ResolveDependencies(taskCtx, file, comp.DepOptions{
+			GameVersion: gameVersion, Loader: loader,
+		})
+		if err != nil {
+			a.tasks.Finish(task, err)
+			return err
+		}
+	} else {
+		plan = comp.InstallPlan{Files: []comp.File{file}}
 	}
 	var mu sync.Mutex
 	_, err = a.comp.Download(taskCtx, plan, destDir, func(p net.Progress) {
@@ -556,11 +571,10 @@ func (a *App) cmdUploadAccountSkin(ctx context.Context, id, path, model string) 
 
 // cmdGetInstanceMods 扫描实例 mods 目录并返回 mod 列表。
 func (a *App) cmdGetInstanceMods(ctx context.Context, name string) ([]ui.ModView, error) {
-	inst, err := a.instances.Get(ctx, name)
+	layout, err := a.instances.Layout(name)
 	if err != nil {
 		return nil, err
 	}
-	layout := instance.LayoutFor(filepath.Join(a.InstancesDir, inst.Name), inst)
 	mods, errs, err := modmeta.ScanDir(ctx, layout.ModsDir)
 	if err != nil {
 		return nil, err
@@ -583,14 +597,13 @@ func (a *App) cmdGetInstanceMods(ctx context.Context, name string) ([]ui.ModView
 
 // cmdSetModEnabled 启用或禁用实例 mod。
 func (a *App) cmdSetModEnabled(ctx context.Context, name, fileName string, enabled bool) error {
-	inst, err := a.instances.Get(ctx, name)
-	if err != nil {
-		return err
-	}
 	if fileName == "" || filepath.Base(fileName) != fileName {
 		return fmt.Errorf("app: mod 文件名非法: %q", fileName)
 	}
-	layout := instance.LayoutFor(filepath.Join(a.InstancesDir, inst.Name), inst)
+	layout, err := a.instances.Layout(name)
+	if err != nil {
+		return err
+	}
 	_, err = modmeta.SetEnabled(ctx, filepath.Join(layout.ModsDir, fileName), enabled)
 	return err
 }
@@ -622,6 +635,15 @@ func (a *App) cmdSaveInstance(ctx context.Context, s ui.InstanceSettingsView) er
 	inst.WindowWidth = s.WindowWidth
 	inst.WindowHeight = s.WindowHeight
 	inst.AutoJoinServer = strings.TrimSpace(s.AutoJoinServer)
+	inst.MemoryInitialMB = s.MemoryInitialMB
+	inst.LockMemory = triStateBool(s.LockMemory)
+	inst.CustomInfo = strings.TrimSpace(s.CustomInfo)
+	inst.PreLaunchCommand = strings.TrimSpace(s.PreLaunchCommand)
+	inst.PreLaunchWait = triStateBool(s.PreLaunchWait)
+	inst.ProcessPriority = strings.TrimSpace(s.ProcessPriority)
+	inst.IPStack = strings.TrimSpace(s.IPStack)
+	inst.WindowTitle = strings.TrimSpace(s.WindowTitle)
+	inst.DisableCrashAnalysis = triStateBool(s.DisableCrashAnalysis)
 	switch s.Fullscreen {
 	case ui.FullscreenOn:
 		v := true
@@ -639,6 +661,20 @@ func (a *App) cmdSaveInstance(ctx context.Context, s ui.InstanceSettingsView) er
 	return nil
 }
 
+// triStateBool 把界面三态（空=继承 / on / off）转成实例覆盖指针。
+func triStateBool(raw string) *bool {
+	switch raw {
+	case ui.FullscreenOn:
+		v := true
+		return &v
+	case ui.FullscreenOff:
+		v := false
+		return &v
+	default:
+		return nil
+	}
+}
+
 // cmdRenameInstance 重命名实例并刷新快照。
 func (a *App) cmdRenameInstance(ctx context.Context, from, to string) error {
 	if _, err := a.instances.Rename(ctx, from, to); err != nil {
@@ -651,6 +687,15 @@ func (a *App) cmdRenameInstance(ctx context.Context, from, to string) error {
 // cmdDeleteInstance 删除实例并刷新快照。
 func (a *App) cmdDeleteInstance(ctx context.Context, name string) error {
 	if err := a.instances.Delete(ctx, name); err != nil {
+		return err
+	}
+	a.refreshInstances(ctx)
+	return nil
+}
+
+// cmdTrashInstance 把实例目录移到回收站并刷新快照；平台不支持时返回包装后的 ErrUnsupported。
+func (a *App) cmdTrashInstance(ctx context.Context, name string) error {
+	if err := a.instances.Trash(ctx, name, a.Platform.MoveToTrash); err != nil {
 		return err
 	}
 	a.refreshInstances(ctx)
@@ -672,11 +717,10 @@ func (a *App) cmdExportInstance(ctx context.Context, name, dest string) error {
 
 // cmdListSaves 扫描实例存档目录。
 func (a *App) cmdListSaves(ctx context.Context, name string) ([]ui.SaveView, error) {
-	inst, err := a.instances.Get(ctx, name)
+	layout, err := a.instances.Layout(name)
 	if err != nil {
 		return nil, err
 	}
-	layout := instance.LayoutFor(filepath.Join(a.InstancesDir, inst.Name), inst)
 	items, err := saves.Scan(ctx, layout.SavesDir)
 	if err != nil && !errors.Is(err, saves.ErrNotFound) {
 		return nil, err
@@ -707,11 +751,10 @@ func saveGameMode(m saves.GameMode) string {
 
 // cmdImportSave 从目录或 zip 导入存档到实例。
 func (a *App) cmdImportSave(ctx context.Context, name, path string) error {
-	inst, err := a.instances.Get(ctx, name)
+	layout, err := a.instances.Layout(name)
 	if err != nil {
 		return err
 	}
-	layout := instance.LayoutFor(filepath.Join(a.InstancesDir, inst.Name), inst)
 	if err := os.MkdirAll(layout.SavesDir, 0o755); err != nil {
 		return fmt.Errorf("app: 创建存档目录失败: %w", err)
 	}

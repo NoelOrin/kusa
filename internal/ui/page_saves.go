@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -37,7 +38,7 @@ func (s *State) viewSaves(c *ui.Context) {
 			return
 		}
 		for _, save := range s.Saves {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+			row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 				ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
 					ui.Text(c, save.Name).FontSize(14).FontWeight(600).TextColor(tk.Text).SingleLine()
 					meta := save.VersionName
@@ -48,7 +49,7 @@ func (s *State) viewSaves(c *ui.Context) {
 						meta += " · " + s.gameModeLabel(save.GameMode)
 					}
 					if save.LastPlayed > 0 {
-						meta += " · " + time.UnixMilli(save.LastPlayed).Format("2006-01-02 15:04")
+						meta += " · " + s.formatShortDateTime(time.UnixMilli(save.LastPlayed))
 					}
 					ui.Text(c, meta).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
 				})
@@ -63,6 +64,20 @@ func (s *State) viewSaves(c *ui.Context) {
 				}
 				deleteBtn := uiButtonSecondary(c, s.tr(i18n.SaveDelete))
 				if deleteBtn.Clicked() {
+					s.deleteSave(save.ID)
+				}
+			})
+			s.attachMenu(c, row, []overlay.MenuItem{
+				{Key: "open", Label: s.tr(i18n.ActionOpenFolder)},
+				{Key: "export", Label: s.tr(i18n.SaveExport)},
+				{Key: "delete", Label: s.tr(i18n.SaveDelete), Danger: true},
+			}, func(key string) {
+				switch key {
+				case "open":
+					s.reveal(save.Dir)
+				case "export":
+					s.exportSave(save)
+				case "delete":
 					s.deleteSave(save.ID)
 				}
 			})

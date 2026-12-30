@@ -42,6 +42,21 @@ func TestFeedLevels(t *testing.T) {
 	}
 }
 
+func TestFeedSeparatesDebugAndTrace(t *testing.T) {
+	p := &Parser{}
+	lines := feedAll(p,
+		"[12:34:56] [main/TRACE]: trace detail",
+		"[12:34:56] [main/DEBUG]: debug detail",
+		"[12:34:56] [main/INFO]: info detail",
+	)
+	if len(lines) != 3 {
+		t.Fatalf("lines = %d: %+v", len(lines), lines)
+	}
+	if lines[0].Level != LevelTrace || lines[1].Level != LevelDebug || lines[2].Level != LevelInfo {
+		t.Fatalf("levels = %q/%q/%q", lines[0].Level, lines[1].Level, lines[2].Level)
+	}
+}
+
 func TestFeedStackTraceContinuation(t *testing.T) {
 	p := &Parser{}
 	if got := p.Feed("[12:34:56] [main/ERROR]: crashed"); len(got) != 0 {

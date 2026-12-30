@@ -322,9 +322,17 @@ func mapCurseForgeProject(raw cfMod) Project {
 	if icon == "" {
 		icon = raw.Logo.URL
 	}
+	projectType := ProjectType("")
+	for typ, classID := range curseForgeClassID {
+		if classID == raw.ClassID {
+			projectType = typ
+			break
+		}
+	}
 	return Project{
 		Source:     CurseForge,
 		ID:         strconv.FormatInt(raw.ID, 10),
+		Type:       projectType,
 		Slug:       raw.Slug,
 		Title:      raw.Name,
 		Summary:    raw.Summary,

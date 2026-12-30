@@ -62,6 +62,24 @@ type Instance struct {
 	Fullscreen *bool
 	// AutoJoinServer 是启动后自动进入的服务器地址 host[:port]；空表示继承全局默认。
 	AutoJoinServer string
+	// MemoryInitialMB 是初始堆内存覆盖（-Xms，MB）；0 表示继承全局默认。
+	MemoryInitialMB int
+	// LockMemory 是锁定内存分配覆盖（-Xms=-Xmx）；nil 表示继承全局默认。
+	LockMemory *bool
+	// CustomInfo 是自定义信息（实例描述）；空表示继承全局默认。
+	CustomInfo string
+	// PreLaunchCommand 是启动前命令覆盖；空表示继承全局默认。
+	PreLaunchCommand string
+	// PreLaunchWait 是等待启动前命令完成覆盖；nil 表示继承全局默认。
+	PreLaunchWait *bool
+	// ProcessPriority 是进程优先级覆盖；空表示继承全局默认。
+	ProcessPriority string
+	// IPStack 是 IP 协议偏好覆盖；空表示继承全局默认。
+	IPStack string
+	// WindowTitle 是游戏窗口标题覆盖；空表示继承全局默认。
+	WindowTitle string
+	// DisableCrashAnalysis 是禁用自动崩溃分析覆盖；nil 表示继承全局默认。
+	DisableCrashAnalysis *bool
 	// Icon 是图标相对路径，空表示默认图标。
 	Icon string
 	// CreatedAt 是创建时间。
@@ -117,6 +135,23 @@ func (i Instance) Validate() error {
 			return fmt.Errorf("instance: %w: 实例 %q 的自动进入服务器地址非法: %v", ErrInvalidName, i.Name, err)
 		}
 	}
+	if i.MemoryInitialMB != 0 && (i.MemoryInitialMB < memory.MinMemoryMB || i.MemoryInitialMB > memory.MaxMemoryMB) {
+		return fmt.Errorf("instance: %w: 实例 %q 初始内存必须在 %d-%d MB 之间，当前 %d", ErrInvalidName, i.Name, memory.MinMemoryMB, memory.MaxMemoryMB, i.MemoryInitialMB)
+	}
+	if i.ProcessPriority != "" {
+		switch i.ProcessPriority {
+		case "normal", "belowNormal", "aboveNormal", "high", "realtime":
+		default:
+			return fmt.Errorf("instance: %w: 实例 %q 的进程优先级 %q 非法", ErrInvalidName, i.Name, i.ProcessPriority)
+		}
+	}
+	if i.IPStack != "" {
+		switch i.IPStack {
+		case "default", "ipv4", "ipv6":
+		default:
+			return fmt.Errorf("instance: %w: 实例 %q 的 IP 协议偏好 %q 非法", ErrInvalidName, i.Name, i.IPStack)
+		}
+	}
 	switch i.GPUPreference {
 	case "", platform.GPUAuto, platform.GPUHighPerf, platform.GPUIntegrated:
 	default:
@@ -132,6 +167,9 @@ func validateName(name string) error {
 	}
 	return nil
 }
+
+// ValidateName 校验实例名是否符合目录命名规则。
+func ValidateName(name string) error { return validateName(name) }
 
 // Layout 描述一个实例在磁盘上的目录。
 type Layout struct {

@@ -19,7 +19,15 @@ func (s *State) floatingTasksButton(c *ui.Context) {
 	}
 	b.Children(func() {
 		ui.Icon(c, lucide.Download()).FontSize(16).TextColor(tk.PrimaryForeground)
-		ui.Text(c, fmt.Sprintf("%d", s.Tasks.Active)).FontSize(12).FontWeight(600).TextColor(tk.PrimaryForeground)
+		label := fmt.Sprintf("%d", s.Tasks.Active)
+		for _, task := range s.Tasks.Tasks {
+			if task.Status == "running" && task.Total > 0 {
+				percent := float64(task.Done) / float64(task.Total) * 100
+				label = fmt.Sprintf("%.0f%%", percent)
+				break
+			}
+		}
+		ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(tk.PrimaryForeground)
 	})
 	if b.Clicked() {
 		s.Select(PageTasks)

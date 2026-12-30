@@ -16,30 +16,64 @@ import (
 // settingsViewFromConfig 把配置转成 UI 的只读设置快照。
 func settingsViewFromConfig(cfg config.Launcher) ui.SettingsView {
 	return ui.SettingsView{
-		Language:               cfg.Language,
-		ThemeName:              cfg.Theme.Name,
-		DownloadSource:         cfg.DownloadSource,
-		DownloadMirrors:        append([]string(nil), cfg.DownloadMirrors...),
-		AnnouncementURL:        cfg.AnnouncementURL,
-		UpdateFeedURL:          cfg.UpdateFeedURL,
-		UpdateDevFeedURL:       cfg.UpdateDevFeedURL,
-		UpdateChannel:          cfg.EffectiveUpdateChannel(),
-		UpdatePublicKey:        cfg.UpdatePublicKey,
-		MicrosoftClientID:      cfg.MicrosoftClientID,
-		MicrosoftRedirectURI:   cfg.MicrosoftRedirectURI,
-		JavaPath:               cfg.JavaPath,
-		PreferMojang:           cfg.PreferMojang,
-		MaxConcurrentDownloads: cfg.MaxConcurrentDownloads,
-		MaxConnections:         cfg.MaxConnections,
-		SpeedLimitKBps:         cfg.SpeedLimitKBps,
-		DefaultMemoryMB:        cfg.Launch.MemoryMB,
-		MemoryMode:             cfg.Launch.EffectiveMemoryMode(),
-		ExtraJVM:               strings.Join(cfg.Launch.ExtraJVM, " "),
-		ExtraGame:              strings.Join(cfg.Launch.ExtraGame, " "),
-		WindowWidth:            cfg.Launch.WindowWidth,
-		WindowHeight:           cfg.Launch.WindowHeight,
-		Fullscreen:             cfg.Launch.Fullscreen,
-		AutoJoinServer:         cfg.Launch.AutoJoinServer,
+		Language:                 cfg.Language,
+		ThemeName:                cfg.Theme.Name,
+		DownloadSource:           cfg.DownloadSource,
+		DownloadMirrors:          append([]string(nil), cfg.DownloadMirrors...),
+		AnnouncementURL:          cfg.AnnouncementURL,
+		UpdateFeedURL:            cfg.UpdateFeedURL,
+		UpdateDevFeedURL:         cfg.UpdateDevFeedURL,
+		UpdateChannel:            cfg.EffectiveUpdateChannel(),
+		UpdatePublicKey:          cfg.UpdatePublicKey,
+		MicrosoftClientID:        cfg.MicrosoftClientID,
+		MicrosoftRedirectURI:     cfg.MicrosoftRedirectURI,
+		JavaPath:                 cfg.JavaPath,
+		PreferMojang:             cfg.PreferMojang,
+		MaxConcurrentDownloads:   cfg.MaxConcurrentDownloads,
+		MaxConnections:           cfg.MaxConnections,
+		SpeedLimitKBps:           cfg.SpeedLimitKBps,
+		MaxLogLines:              cfg.UI.MaxLogLines,
+		DisableCrashAnalysis:     cfg.Launch.DisableCrashAnalysis,
+		DefaultMemoryMB:          cfg.Launch.MemoryMB,
+		MemoryMode:               cfg.Launch.EffectiveMemoryMode(),
+		ExtraJVM:                 strings.Join(cfg.Launch.ExtraJVM, " "),
+		ExtraGame:                strings.Join(cfg.Launch.ExtraGame, " "),
+		WindowWidth:              cfg.Launch.WindowWidth,
+		WindowHeight:             cfg.Launch.WindowHeight,
+		Fullscreen:               cfg.Launch.Fullscreen,
+		AutoJoinServer:           cfg.Launch.AutoJoinServer,
+		VersionSource:            cfg.Manage.VersionSource,
+		HTTPProtocol:             cfg.Manage.HTTPProtocol,
+		AutoSelectInstance:       cfg.Manage.AutoSelectInstance,
+		GameRoot:                 cfg.Manage.GameRoot,
+		AutoInstallDeps:          cfg.Manage.AutoInstallDeps,
+		ModManageStyle:           cfg.Manage.ModManageStyle,
+		ProxyMode:                cfg.Network.ProxyMode,
+		ProxyURL:                 cfg.Network.ProxyURL,
+		ProxyUsername:            cfg.Network.ProxyUsername,
+		DoH:                      cfg.Network.DoH,
+		LanguageAuto:             cfg.UI.LanguageAuto,
+		RegionFormat:             cfg.UI.RegionFormat,
+		ShowTrivia:               cfg.UI.ShowTrivia,
+		LockWindowSize:           cfg.UI.LockWindowSize,
+		HomepagePreset:           cfg.UI.Homepage.Preset,
+		HomepageCustomPath:       cfg.UI.Homepage.CustomPath,
+		HomepageShowContinue:     cfg.UI.Homepage.ShowContinue,
+		HomepageShowRecent:       cfg.UI.Homepage.ShowRecent,
+		HomepageShowAnnouncement: cfg.UI.Homepage.ShowAnnouncement,
+		HomepageShowUpdate:       cfg.UI.Homepage.ShowUpdate,
+		HomepageShowTips:         cfg.UI.Homepage.ShowTips,
+		HomepageShowLogs:         cfg.UI.Homepage.ShowLogs,
+		HiddenPages:              append([]string(nil), cfg.UI.HiddenPages...),
+		MemoryInitialMB:          cfg.Launch.MemoryInitialMB,
+		LockMemory:               cfg.Launch.LockMemory,
+		CustomInfo:               cfg.Launch.CustomInfo,
+		PreLaunchCommand:         cfg.Launch.PreLaunchCommand,
+		PreLaunchWait:            cfg.Launch.PreLaunchWait,
+		ProcessPriority:          cfg.Launch.EffectiveProcessPriority(),
+		IPStack:                  cfg.Launch.EffectiveIPStack(),
+		LauncherVisibility:       cfg.Launch.EffectiveLauncherVisibility(),
+		WindowTitle:              cfg.Launch.WindowTitle,
 	}
 }
 
@@ -55,6 +89,14 @@ func (a *App) configSnapshot() config.Launcher {
 func (a *App) SetConfig(ctx context.Context, cfg config.Launcher) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("app: 保存配置已取消: %w", err)
+	}
+	if _, err := a.networkClient(cfg); err != nil {
+		return fmt.Errorf("app: 网络配置无效: %w", err)
+	}
+	if newRoot := a.gameRootFor(cfg); newRoot != a.Root {
+		if err := os.MkdirAll(newRoot, 0o700); err != nil {
+			return fmt.Errorf("app: 创建游戏目录 %s 失败: %w", newRoot, err)
+		}
 	}
 	if err := config.Save(a.DataDir, cfg); err != nil {
 		return err
@@ -74,11 +116,20 @@ func (a *App) SetConfig(ctx context.Context, cfg config.Launcher) error {
 		}
 	}
 	if a.UI != nil {
-		a.UI.Tr = i18n.New(cfg.Language)
+		lang := effectiveLanguage(cfg)
+		a.UI.Tr = i18n.New(lang)
+		a.UI.Region = effectiveRegion(cfg, lang)
 		a.UI.Settings = settingsViewFromConfig(cfg)
 	}
 	if a.checker != nil {
 		a.checker.Configure(cfg.UpdateFeedURL, cfg.UpdateDevFeedURL, cfg.EffectiveUpdateChannel(), cfg.UpdatePublicKey, a.Version)
+	}
+	a.applyGameRoot(cfg)
+	if a.catalog != nil {
+		a.catalog.SetDownloadSource(versionSourceFor(cfg))
+	}
+	if err := a.applyNetworkClients(cfg); err != nil {
+		a.Log.Warn("应用网络配置失败", "err", err)
 	}
 	if a.Bus != nil {
 		a.Bus.Publish(event.TopicConfigChanged, event.ConfigChanged{

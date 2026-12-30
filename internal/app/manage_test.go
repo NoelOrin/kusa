@@ -38,6 +38,7 @@ func TestStartWiresManagementCommands(t *testing.T) {
 	}
 	cmds := a.UI.Commands
 	if cmds.ImportMod == nil || cmds.DeleteMod == nil || cmds.DeleteSave == nil ||
+		cmds.TrashMod == nil || cmds.TrashSave == nil || cmds.TrashInstance == nil ||
 		cmds.ExportSave == nil || cmds.UpdateServer == nil || cmds.DeleteServer == nil ||
 		cmds.CopyServerAddr == nil || cmds.ImportInstance == nil || cmds.CopyInstance == nil ||
 		cmds.ExportModpack == nil || cmds.SelectSavePath == nil ||

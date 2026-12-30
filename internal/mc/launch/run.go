@@ -3,8 +3,10 @@ package launch
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"sync"
 )
@@ -15,6 +17,26 @@ type Process struct {
 	pumps sync.WaitGroup
 	// onLineMutex 让 stdout 与 stderr 的回调串行执行，调用方无需自己同步。
 	onLineMutex sync.Mutex
+}
+
+// PID 返回游戏进程 PID；进程未启动时返回 0。
+func (p *Process) PID() int {
+	if p == nil || p.cmd == nil || p.cmd.Process == nil {
+		return 0
+	}
+	return p.cmd.Process.Pid
+}
+
+// Kill 强制终止游戏进程；进程已退出时返回 nil。
+func (p *Process) Kill() error {
+	if p == nil || p.cmd == nil || p.cmd.Process == nil {
+		return nil
+	}
+	err := p.cmd.Process.Kill()
+	if errors.Is(err, os.ErrProcessDone) {
+		return nil
+	}
+	return err
 }
 
 // Start 启动命令并把输出逐行交给 onLine。

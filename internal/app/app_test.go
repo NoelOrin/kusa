@@ -37,6 +37,8 @@ type fakeOS struct {
 	detachErr  error
 	memory     platform.MemoryInfo
 	memoryErr  error
+	trashed    []string
+	trashErr   error
 }
 
 func (f *fakeOS) Memory(context.Context) (platform.MemoryInfo, error) {

@@ -262,7 +262,8 @@ func TestMinecraftVersionsLoadErrorAndRetry(t *testing.T) {
 }
 
 func TestLoaderVersionsLoadErrorRetryAndKeyChange(t *testing.T) {
-	s := testState(PageDownloadFabric)
+	s := testState(PageDownloadInstall)
+	s.installLoaderOpen = "fabric"
 	s.Download.VersionID = "1.20.4"
 	var gotLoader, gotVersion string
 	calls := 0

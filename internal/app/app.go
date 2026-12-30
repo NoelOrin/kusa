@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -62,6 +64,10 @@ type App struct {
 	Theme *theme.Manager
 	// UI 是界面状态。
 	UI *ui.State
+	// netClient 是按当前代理/协议/DoH 配置构造的统一 HTTP 客户端。
+	netClient *http.Client
+	// compAPI 是资源项目 API 客户端，配置变更时更新其 HTTPClient。
+	compAPI *comp.APIClient
 	// Commands 是装配完成、注入 UI 的命令集合。
 	Commands ui.Commands
 	// Log 是应用日志器。
@@ -117,7 +123,14 @@ func newApp(osImpl platform.OS, stdout io.Writer, version string) (*App, error) 
 		return nil, fmt.Errorf("app: 无法确定数据目录: %w", err)
 	}
 
+	cfg, err := config.Load(dataDir)
+	if err != nil {
+		return nil, err
+	}
 	root := filepath.Join(dataDir, "game")
+	if v := strings.TrimSpace(cfg.Manage.GameRoot); v != "" {
+		root = v
+	}
 	instancesDir := filepath.Join(dataDir, "instances")
 	cacheDir := filepath.Join(dataDir, "cache")
 	logsDir := filepath.Join(dataDir, "logs")
@@ -126,11 +139,6 @@ func newApp(osImpl platform.OS, stdout io.Writer, version string) (*App, error) 
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("app: 创建目录 %s 失败: %w", dir, err)
 		}
-	}
-
-	cfg, err := config.Load(dataDir)
-	if err != nil {
-		return nil, err
 	}
 
 	var out io.Writer = stdout
@@ -196,7 +204,10 @@ func newApp(osImpl platform.OS, stdout io.Writer, version string) (*App, error) 
 		}
 	}
 
-	state := ui.NewState(cfg.Language)
+	lang := effectiveLanguage(cfg)
+	state := ui.NewState(lang)
+	state.Region = effectiveRegion(cfg, lang)
+	state.Version = version
 	state.Theme = manager
 	state.Themes = themes
 	state.Settings = settingsViewFromConfig(cfg)

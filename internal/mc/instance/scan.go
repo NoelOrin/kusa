@@ -19,33 +19,38 @@ func (m *Manager) Scan(ctx context.Context) ([]Instance, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("instance: 扫描已取消: %w", err)
 	}
-	entries, err := os.ReadDir(m.InstancesRoot)
+	roots, err := m.Roots()
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("instance: 读取 %s 失败: %w", m.InstancesRoot, err)
+		return nil, err
 	}
-
-	valid := make([]Instance, 0, len(entries))
+	valid := make([]Instance, 0)
+	seen := map[string]bool{}
 	var issues []error
-	for _, e := range entries {
-		if err := ctx.Err(); err != nil {
-			return valid, fmt.Errorf("instance: 扫描已取消: %w", err)
-		}
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+	for _, root := range roots {
+		entries, readErr := os.ReadDir(root)
+		if readErr != nil {
+			if os.IsNotExist(readErr) {
+				continue
+			}
+			issues = append(issues, fmt.Errorf("instance: 读取 %s 失败: %w", root, readErr))
 			continue
 		}
-		if sharedDirNames[e.Name()] {
-			continue
+		for _, e := range entries {
+			if err := ctx.Err(); err != nil {
+				return valid, fmt.Errorf("instance: 扫描已取消: %w", err)
+			}
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || sharedDirNames[e.Name()] || seen[e.Name()] {
+				continue
+			}
+			dir := filepath.Join(root, e.Name())
+			inst, metaErr := m.readMeta(dir, e.Name())
+			if metaErr != nil {
+				issues = append(issues, fmt.Errorf("instance: 目录 %q: %w", e.Name(), metaErr))
+				continue
+			}
+			seen[e.Name()] = true
+			valid = append(valid, inst)
 		}
-		dir := filepath.Join(m.InstancesRoot, e.Name())
-		inst, err := m.readMeta(dir, e.Name())
-		if err != nil {
-			issues = append(issues, fmt.Errorf("instance: 目录 %q: %w", e.Name(), err))
-			continue
-		}
-		valid = append(valid, inst)
 	}
 	sort.Slice(valid, func(a, b int) bool { return valid[a].Name < valid[b].Name })
 	if len(issues) > 0 {

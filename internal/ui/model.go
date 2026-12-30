@@ -61,6 +61,8 @@ type InstanceView struct {
 	Name string
 	// VersionID 是游戏版本。
 	VersionID string
+	// GameVersion 是实例所基于的 Minecraft 原版版本，用于资源兼容筛选与更新检查。
+	GameVersion string
 	// Group 是实例分组。
 	Group string
 	// Running 表示该实例当前是否在运行。
@@ -96,6 +98,24 @@ type InstanceView struct {
 	Fullscreen string
 	// AutoJoinServer 是启动后自动进入的服务器地址；空表示继承全局默认。
 	AutoJoinServer string
+	// MemoryInitialMB 是初始堆内存覆盖；0 表示继承全局默认。
+	MemoryInitialMB int
+	// LockMemory 是锁定内存覆盖（inherit/on/off）。
+	LockMemory string
+	// CustomInfo 是自定义信息（实例描述）；空表示继承全局默认。
+	CustomInfo string
+	// PreLaunchCommand 是启动前命令覆盖；空表示继承全局默认。
+	PreLaunchCommand string
+	// PreLaunchWait 是等待启动前命令覆盖（inherit/on/off）。
+	PreLaunchWait string
+	// ProcessPriority 是进程优先级覆盖；空表示继承全局默认。
+	ProcessPriority string
+	// IPStack 是 IP 协议偏好覆盖；空表示继承全局默认。
+	IPStack string
+	// WindowTitle 是游戏窗口标题覆盖；空表示继承全局默认。
+	WindowTitle string
+	// DisableCrashAnalysis 是禁用自动崩溃分析覆盖（inherit/on/off）。
+	DisableCrashAnalysis string
 }
 
 // LogLine 是一行启动日志。
@@ -106,6 +126,8 @@ type LogLine struct {
 	Instance string
 	// Line 是脱敏后的日志文本。
 	Line string
+	// Level 是解析出的日志级别；空表示未知。
+	Level string
 }
 
 // CrashView 是一条崩溃摘要。
@@ -174,15 +196,13 @@ type UpdateApplyView struct {
 	Err string
 }
 
-// LogRing 是固定容量的日志环形缓冲；纯逻辑，可单测。
+// LogRing 是带容量上限的日志缓冲；纯逻辑，可单测。
 //
-// 超出容量时丢弃最旧行，保证内存占用恒定且不影响发布方。
+// 超出容量时丢弃最旧行；limit 为 0 表示不限制（保留全部行）。
 type LogRing struct {
-	mu       sync.Mutex
-	capacity int
-	buf      []LogLine
-	start    int
-	size     int
+	mu    sync.Mutex
+	limit int
+	lines []LogLine
 }
 
 // NewLogRing 创建容量为 capacity 的环形缓冲；容量小于 1 时按 1 处理。
@@ -190,49 +210,60 @@ func NewLogRing(capacity int) *LogRing {
 	if capacity < 1 {
 		capacity = 1
 	}
-	return &LogRing{capacity: capacity, buf: make([]LogLine, capacity)}
+	return &LogRing{limit: capacity}
 }
 
 // Push 追加一行日志；缓冲满时覆盖最旧行。
 func (r *LogRing) Push(line LogLine) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
-	if r.size < r.capacity {
-		r.buf[(r.start+r.size)%r.capacity] = line
-		r.size++
-		return
-	}
-	r.buf[r.start] = line
-	r.start = (r.start + 1) % r.capacity
+	r.lines = append(r.lines, line)
+	r.trimLocked()
 }
 
 // Lines 按时间顺序返回全部日志的副本。
 func (r *LogRing) Lines() []LogLine {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-
-	out := make([]LogLine, r.size)
-	for i := 0; i < r.size; i++ {
-		out[i] = r.buf[(r.start+i)%r.capacity]
-	}
-	return out
+	return append([]LogLine(nil), r.lines...)
 }
 
 // Len 返回当前缓冲的行数。
 func (r *LogRing) Len() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.size
+	return len(r.lines)
 }
 
 // Clear 清空缓冲中的全部日志行；容量与实例保持不变。
 func (r *LogRing) Clear() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.buf = make([]LogLine, r.capacity)
-	r.start = 0
-	r.size = 0
+	r.lines = nil
+}
+
+// Limit 返回当前容量上限；0 表示不限制。
+func (r *LogRing) Limit() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.limit
+}
+
+// Resize 调整容量上限并裁剪超出部分；limit 为 0 表示不限制。
+func (r *LogRing) Resize(limit int) {
+	if limit < 0 {
+		limit = 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.limit = limit
+	r.trimLocked()
+}
+
+func (r *LogRing) trimLocked() {
+	if r.limit > 0 && len(r.lines) > r.limit {
+		r.lines = append([]LogLine(nil), r.lines[len(r.lines)-r.limit:]...)
+	}
 }
 
 // SettingsDraft 是设置页的可编辑草稿；数值字段用浮点匹配输入控件。
@@ -269,6 +300,10 @@ type SettingsDraft struct {
 	MaxConnections float64
 	// SpeedLimitKBps 是限速 KB/s。
 	SpeedLimitKBps float64
+	// MaxLogLines 是实时日志最大保留行数；0 表示不限制。
+	MaxLogLines float64
+	// DisableCrashAnalysis 表示禁用自动崩溃分析。
+	DisableCrashAnalysis bool
 	// DefaultMemoryMB 是全局默认最大堆内存。
 	DefaultMemoryMB float64
 	// MemoryMode 是全局内存分配模式。
@@ -284,6 +319,44 @@ type SettingsDraft struct {
 	Fullscreen bool
 	// AutoJoinServer 是全局默认自动进入的服务器地址；空表示不自动进入。
 	AutoJoinServer string
+	// —— 管理页 ——
+	VersionSource      string
+	HTTPProtocol       string
+	AutoSelectInstance bool
+	GameRoot           string
+	AutoInstallDeps    bool
+	ModManageStyle     string
+	// —— 网络 ——
+	ProxyMode        string
+	ProxyURL         string
+	ProxyUsername    string
+	ProxyPassword    string
+	ProxyHasPassword bool
+	DoH              bool
+	// —— 界面 ——
+	LanguageAuto             bool
+	RegionFormat             string
+	ShowTrivia               bool
+	LockWindowSize           bool
+	HomepagePreset           string
+	HomepageCustomPath       string
+	HomepageShowContinue     bool
+	HomepageShowRecent       bool
+	HomepageShowAnnouncement bool
+	HomepageShowUpdate       bool
+	HomepageShowTips         bool
+	HomepageShowLogs         bool
+	HiddenPages              string
+	// —— 启动高级 ——
+	MemoryInitialMB    float64
+	LockMemory         bool
+	CustomInfo         string
+	PreLaunchCommand   string
+	PreLaunchWait      bool
+	ProcessPriority    string
+	IPStack            string
+	LauncherVisibility string
+	WindowTitle        string
 }
 
 // draftFromSettings 把配置快照转成可编辑草稿。
@@ -313,6 +386,8 @@ func draftFromSettings(v SettingsView) SettingsDraft {
 		MaxConcurrentDownloads: float64(v.MaxConcurrentDownloads),
 		MaxConnections:         float64(v.MaxConnections),
 		SpeedLimitKBps:         float64(v.SpeedLimitKBps),
+		MaxLogLines:            float64(v.MaxLogLines),
+		DisableCrashAnalysis:   v.DisableCrashAnalysis,
 		DefaultMemoryMB:        memMB,
 		MemoryMode:             mode,
 		ExtraJVM:               v.ExtraJVM,
@@ -321,6 +396,20 @@ func draftFromSettings(v SettingsView) SettingsDraft {
 		WindowHeight:           float64(v.WindowHeight),
 		Fullscreen:             v.Fullscreen,
 		AutoJoinServer:         v.AutoJoinServer,
+		VersionSource:          v.VersionSource, HTTPProtocol: v.HTTPProtocol,
+		AutoSelectInstance: v.AutoSelectInstance, GameRoot: v.GameRoot, AutoInstallDeps: v.AutoInstallDeps,
+		ModManageStyle: v.ModManageStyle,
+		ProxyMode:      v.ProxyMode, ProxyURL: v.ProxyURL, ProxyUsername: v.ProxyUsername, ProxyHasPassword: v.ProxyHasPassword, DoH: v.DoH,
+		LanguageAuto: v.LanguageAuto, RegionFormat: v.RegionFormat, ShowTrivia: v.ShowTrivia,
+		LockWindowSize: v.LockWindowSize, HomepagePreset: v.HomepagePreset, HomepageCustomPath: v.HomepageCustomPath,
+		HomepageShowContinue: v.HomepageShowContinue, HomepageShowRecent: v.HomepageShowRecent,
+		HomepageShowAnnouncement: v.HomepageShowAnnouncement, HomepageShowUpdate: v.HomepageShowUpdate,
+		HomepageShowTips: v.HomepageShowTips, HomepageShowLogs: v.HomepageShowLogs,
+		HiddenPages:     strings.Join(v.HiddenPages, "\n"),
+		MemoryInitialMB: float64(v.MemoryInitialMB), LockMemory: v.LockMemory, CustomInfo: v.CustomInfo,
+		PreLaunchCommand: v.PreLaunchCommand, PreLaunchWait: v.PreLaunchWait, ProcessPriority: v.ProcessPriority,
+		IPStack: v.IPStack, LauncherVisibility: v.LauncherVisibility,
+		WindowTitle: v.WindowTitle,
 	}
 }
 
@@ -343,6 +432,8 @@ func (d SettingsDraft) View() SettingsView {
 		MaxConcurrentDownloads: int(math.Round(d.MaxConcurrentDownloads)),
 		MaxConnections:         int(math.Round(d.MaxConnections)),
 		SpeedLimitKBps:         int(math.Round(d.SpeedLimitKBps)),
+		MaxLogLines:            int(math.Round(d.MaxLogLines)),
+		DisableCrashAnalysis:   d.DisableCrashAnalysis,
 		DefaultMemoryMB:        int(math.Round(d.DefaultMemoryMB)),
 		MemoryMode:             d.MemoryMode,
 		ExtraJVM:               d.ExtraJVM,
@@ -351,6 +442,21 @@ func (d SettingsDraft) View() SettingsView {
 		WindowHeight:           int(math.Round(d.WindowHeight)),
 		Fullscreen:             d.Fullscreen,
 		AutoJoinServer:         d.AutoJoinServer,
+		VersionSource:          d.VersionSource, HTTPProtocol: d.HTTPProtocol,
+		AutoSelectInstance: d.AutoSelectInstance, GameRoot: d.GameRoot, AutoInstallDeps: d.AutoInstallDeps,
+		ModManageStyle: d.ModManageStyle,
+		ProxyMode:      d.ProxyMode, ProxyURL: d.ProxyURL, ProxyUsername: d.ProxyUsername, ProxyPassword: d.ProxyPassword,
+		ProxyHasPassword: d.ProxyHasPassword, DoH: d.DoH,
+		LanguageAuto: d.LanguageAuto, RegionFormat: d.RegionFormat, ShowTrivia: d.ShowTrivia,
+		LockWindowSize: d.LockWindowSize, HomepagePreset: d.HomepagePreset, HomepageCustomPath: d.HomepageCustomPath,
+		HomepageShowContinue: d.HomepageShowContinue, HomepageShowRecent: d.HomepageShowRecent,
+		HomepageShowAnnouncement: d.HomepageShowAnnouncement, HomepageShowUpdate: d.HomepageShowUpdate,
+		HomepageShowTips: d.HomepageShowTips, HomepageShowLogs: d.HomepageShowLogs,
+		HiddenPages:     splitSettingsList(d.HiddenPages),
+		MemoryInitialMB: int(math.Round(d.MemoryInitialMB)), LockMemory: d.LockMemory, CustomInfo: d.CustomInfo,
+		PreLaunchCommand: d.PreLaunchCommand, PreLaunchWait: d.PreLaunchWait, ProcessPriority: d.ProcessPriority,
+		IPStack: d.IPStack, LauncherVisibility: d.LauncherVisibility,
+		WindowTitle: d.WindowTitle,
 	}
 }
 

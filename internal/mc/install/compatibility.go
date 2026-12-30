@@ -20,6 +20,8 @@ type Selection struct {
 	GameVersion string
 	// OptiFine 是 OptiFine 版本；非空表示叠加。
 	OptiFine string
+	// LiteLoader 是 LiteLoader 版本；非空表示叠加。
+	LiteLoader string
 	// OptiFineForgeRequirement 是 OptiFine 要求的 Forge 版本或修订号；空表示不限制 Forge。
 	OptiFineForgeRequirement string
 	// OptiFineNeoForgeRequirement 是 OptiFine 要求的 NeoForge 版本或修订号。
@@ -72,7 +74,12 @@ func Evaluate(s Selection) Compatibility {
 	hasNeoForge := has(loader.NeoForge)
 	hasFabric := has(loader.Fabric)
 	hasLegacyFabric := has(loader.Kind("legacyfabric"))
-	hasLiteLoader := has(loader.Kind("liteloader"))
+	hasLiteLoader := s.LiteLoader != "" || s.MainLoader == loader.LiteLoader
+	for _, extra := range s.AdditionalLoaders {
+		if extra == loader.LiteLoader {
+			hasLiteLoader = true
+		}
+	}
 	hasLabyMod := has(loader.Kind("labymod"))
 	hasOptiFine := s.OptiFine != ""
 	args := map[string]string{
@@ -142,6 +149,10 @@ func Evaluate(s Selection) Compatibility {
 func selectedMainLoaders(s Selection) []string {
 	var out []string
 	add := func(k loader.Kind) {
+		// LiteLoader 是叠加加载器，不属于互斥的主加载器集合。
+		if k == loader.Kind("liteloader") {
+			return
+		}
 		name := mainLoaderName(k)
 		if name == "" {
 			return
@@ -267,6 +278,15 @@ func versionInRange(gameVersion string, major, minMinor, maxMinor int) bool {
 		return false
 	}
 	return parts[1] >= minMinor && parts[1] <= maxMinor
+}
+
+// AutoSelectAddon 报告附加组件是否应在选中对应加载器时自动选择最新兼容文件。
+// OptiFabric 在 1.14-1.15 需要手动使用 OptiFabric Origins，与 PCL CE 一致不自动选择。
+func AutoSelectAddon(kind, gameVersion string) bool {
+	if kind == "optifabric" {
+		return !versionInRange(gameVersion, 1, 14, 15)
+	}
+	return true
 }
 
 func versionNumbers(v string) []int {

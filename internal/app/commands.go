@@ -36,70 +36,103 @@ import (
 // buildCommands 把各域方法装配为 ui.Commands，是唯一的接线处。
 func (a *App) buildCommands() ui.Commands {
 	return ui.Commands{
-		Launch:             a.cmdLaunch,
-		InstallVersion:     a.cmdInstallVersion,
-		ImportModpack:      a.cmdImportModpack,
-		SearchComp:         a.cmdSearchComp,
-		ListVersions:       a.cmdListMinecraftVersions,
-		ListLoaderVersions: a.cmdListLoaderVersions,
-		CompFiles:          a.cmdCompFiles,
-		CompFavorites:      a.cmdCompFavorites,
-		ToggleCompFavorite: a.cmdToggleCompFavorite,
-		InstallComp:        a.cmdInstallComp,
-		ListAccounts:       a.cmdListAccounts,
-		LoginAccount:       a.cmdLoginAccount,
-		SetActiveAccount:   a.cmdSetActiveAccount,
-		LogoutAccount:      a.cmdLogoutAccount,
-		GetAccountSkin:     a.cmdGetAccountSkin,
-		UploadAccountSkin:  a.cmdUploadAccountSkin,
-		GetInstanceMods:    a.cmdGetInstanceMods,
-		SetModEnabled:      a.cmdSetModEnabled,
-		ImportMod:          a.cmdImportMod,
-		DeleteMod:          a.cmdDeleteMod,
-		SaveInstance:       a.cmdSaveInstance,
-		RenameInstance:     a.cmdRenameInstance,
-		DeleteInstance:     a.cmdDeleteInstance,
-		ExportInstance:     a.cmdExportInstance,
-		ExportModpack:      a.cmdExportModpack,
-		ImportInstance:     a.cmdImportInstance,
-		CopyInstance:       a.cmdCopyInstance,
-		RefreshInstances:   a.cmdRefreshInstances,
-		ListSaves:          a.cmdListSaves,
-		ImportSave:         a.cmdImportSave,
-		DeleteSave:         a.cmdDeleteSave,
-		ExportSave:         a.cmdExportSave,
-		ListJava:           a.cmdListJava,
-		InstallJava:        a.cmdInstallJava,
-		SnapshotTasks:      a.cmdSnapshotTasks,
-		CancelTask:         a.cmdCancelTask,
-		RetryTask:          a.cmdRetryTask,
-		CreateInstance:     a.cmdCreateInstance,
-		SaveSettings:       a.cmdSaveSettings,
-		SaveTheme:          a.cmdSaveTheme,
-		DeleteTheme:        a.cmdDeleteTheme,
-		SetThemeMode:       a.cmdSetThemeMode,
-		ResetTheme:         a.cmdResetTheme,
-		SelectFile:         a.cmdSelectFile,
-		SelectPNGFile:      a.cmdSelectPNGFile,
-		SelectImageFile:    a.cmdSelectImageFile,
-		OpenURL:            a.cmdOpenURL,
-		SelectSavePath:     a.cmdSelectSavePath,
-		RevealPath:         a.cmdRevealPath,
-		PingServer:         a.cmdPingServer,
-		AddServer:          a.cmdAddServer,
-		UpdateServer:       a.cmdUpdateServer,
-		DeleteServer:       a.cmdDeleteServer,
-		CopyServerAddr:     a.cmdCopyServerAddr,
-		StartTunnel:        a.cmdStartTunnel,
-		StopTunnel:         a.cmdStopTunnel,
-		TunnelStatus:       a.cmdTunnelStatus,
-		JoinRoom:           a.cmdJoinRoom,
-		ExportLogs:         a.cmdExportLogs,
-		CleanProcesses:     a.cmdCleanProcesses,
-		CheckUpdate:        a.cmdCheckUpdate,
-		ApplyUpdate:        a.cmdApplyUpdate,
-		FetchAnnouncement:  a.cmdFetchAnnouncement,
-		CopyText:           a.cmdCopyText,
+		Launch:                  a.cmdLaunch,
+		InstallVersion:          a.cmdInstallVersion,
+		CheckInstall:            a.cmdCheckInstall,
+		ListInstallAddonFiles:   a.cmdListInstallAddonFiles,
+		InstanceRoot:            func() string { return a.InstancesDir },
+		InstanceRoots:           a.cmdInstanceRoots,
+		SelectFolder:            a.cmdSelectFolder,
+		AddInstanceRoot:         a.cmdAddInstanceRoot,
+		ListPackageVersions:     a.cmdListPackageVersions,
+		SaveMinecraftVersion:    a.cmdSaveMinecraftVersion,
+		SaveMinecraftServer:     a.cmdSaveMinecraftServer,
+		SaveLoaderPackage:       a.cmdSaveLoaderPackage,
+		ImportModpack:           a.cmdImportModpack,
+		SearchComp:              a.cmdSearchComp,
+		ListVersions:            a.cmdListMinecraftVersions,
+		ListLoaderVersions:      a.cmdListLoaderVersions,
+		CompFiles:               a.cmdCompFiles,
+		CompProject:             a.cmdCompProject,
+		SaveCompFile:            a.cmdSaveCompFile,
+		CompFavorites:           a.cmdCompFavorites,
+		ToggleCompFavorite:      a.cmdToggleCompFavorite,
+		CompFavoriteGroups:      a.cmdCompFavoriteGroups,
+		CreateCompFavoriteGroup: a.cmdCreateCompFavoriteGroup,
+		RenameCompFavoriteGroup: a.cmdRenameCompFavoriteGroup,
+		DeleteCompFavoriteGroup: a.cmdDeleteCompFavoriteGroup,
+		SetCompFavoriteGroup:    a.cmdSetCompFavoriteGroup,
+		CheckModUpdates:         a.cmdCheckModUpdates,
+		UpdateCompMod:           a.cmdUpdateCompMod,
+		InstallComp:             a.cmdInstallComp,
+		ListAccounts:            a.cmdListAccounts,
+		LoginAccount:            a.cmdLoginAccount,
+		SetActiveAccount:        a.cmdSetActiveAccount,
+		LogoutAccount:           a.cmdLogoutAccount,
+		GetAccountSkin:          a.cmdGetAccountSkin,
+		UploadAccountSkin:       a.cmdUploadAccountSkin,
+		GetInstanceMods:         a.cmdGetInstanceMods,
+		SetModEnabled:           a.cmdSetModEnabled,
+		ImportMod:               a.cmdImportMod,
+		DeleteMod:               a.cmdDeleteMod,
+		TrashMod:                a.cmdTrashMod,
+		SaveInstance:            a.cmdSaveInstance,
+		RenameInstance:          a.cmdRenameInstance,
+		DeleteInstance:          a.cmdDeleteInstance,
+		TrashInstance:           a.cmdTrashInstance,
+		ExportInstance:          a.cmdExportInstance,
+		ExportModpack:           a.cmdExportModpack,
+		ImportInstance:          a.cmdImportInstance,
+		CopyInstance:            a.cmdCopyInstance,
+		RefreshInstances:        a.cmdRefreshInstances,
+		ListSaves:               a.cmdListSaves,
+		ImportSave:              a.cmdImportSave,
+		DeleteSave:              a.cmdDeleteSave,
+		TrashSave:               a.cmdTrashSave,
+		ExportSave:              a.cmdExportSave,
+		ListJava:                a.cmdListJava,
+		InstallJava:             a.cmdInstallJava,
+		SnapshotTasks:           a.cmdSnapshotTasks,
+		CancelTask:              a.cmdCancelTask,
+		RetryTask:               a.cmdRetryTask,
+		ListSessions:            a.cmdListSessions,
+		CancelLaunch:            a.cmdCancelLaunch,
+		KillLaunch:              a.cmdKillLaunch,
+		ExportStack:             a.cmdExportStack,
+		ExportCrashReport:       a.cmdExportCrashReport,
+		ExportSettings:          a.cmdExportSettings,
+		ImportSettings:          a.cmdImportSettings,
+		ListFeedback:            a.cmdListFeedback,
+		GetAccountSkinImage:     a.cmdGetAccountSkinImage,
+		ReadTextFile:            a.cmdReadTextFile,
+		CreateInstance:          a.cmdCreateInstance,
+		CreateInstanceAt:        a.cmdCreateInstanceAt,
+		SaveSettings:            a.cmdSaveSettings,
+		SaveTheme:               a.cmdSaveTheme,
+		DeleteTheme:             a.cmdDeleteTheme,
+		SetThemeMode:            a.cmdSetThemeMode,
+		ResetTheme:              a.cmdResetTheme,
+		SelectFile:              a.cmdSelectFile,
+		SelectPNGFile:           a.cmdSelectPNGFile,
+		SelectImageFile:         a.cmdSelectImageFile,
+		OpenURL:                 a.cmdOpenURL,
+		SelectSavePath:          a.cmdSelectSavePath,
+		RevealPath:              a.cmdRevealPath,
+		PingServer:              a.cmdPingServer,
+		AddServer:               a.cmdAddServer,
+		UpdateServer:            a.cmdUpdateServer,
+		DeleteServer:            a.cmdDeleteServer,
+		CopyServerAddr:          a.cmdCopyServerAddr,
+		StartTunnel:             a.cmdStartTunnel,
+		StopTunnel:              a.cmdStopTunnel,
+		TunnelStatus:            a.cmdTunnelStatus,
+		JoinRoom:                a.cmdJoinRoom,
+		ExportLogs:              a.cmdExportLogs,
+		CleanProcesses:          a.cmdCleanProcesses,
+		CheckUpdate:             a.cmdCheckUpdate,
+		ApplyUpdate:             a.cmdApplyUpdate,
+		FetchAnnouncement:       a.cmdFetchAnnouncement,
+		CopyText:                a.cmdCopyText,
 	}
 }
 
@@ -179,6 +212,7 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 		return err
 	}
 	cfg := a.configSnapshot()
+	adv := a.effectiveLaunchAdvanced(cfg, inst)
 	javaCfg := cfg
 	if inst.JavaPath != "" {
 		javaCfg.JavaPath = inst.JavaPath
@@ -202,7 +236,11 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("app: 读取启动身份失败: %w", err)
 	}
-	layout := instance.LayoutFor(filepath.Join(a.InstancesDir, name), inst)
+	dir, err := a.instances.Dir(name)
+	if err != nil {
+		return fmt.Errorf("app: 读取实例目录失败: %w", err)
+	}
+	layout := instance.LayoutFor(dir, inst)
 	memInfo, err := a.Platform.Memory(ctx)
 	if err != nil {
 		memInfo = platform.MemoryInfo{}
@@ -249,6 +287,9 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 		NativesDirectory: filepath.Join(a.Root, "versions", inst.VersionID, "natives"),
 		Vars:             vars,
 		MemoryMB:         memoryResolution.MemoryMB,
+		MemoryInitialMB:  adv.MemoryInitialMB,
+		LockMemory:       adv.LockMemory,
+		IPStack:          adv.IPStack,
 		ExtraJVM:         launchCfg.ExtraJVM,
 		ExtraGame:        launchCfg.ExtraGame,
 		WindowWidth:      launchCfg.WindowWidth,
@@ -277,12 +318,22 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 	a.mu.Unlock()
 
 	sessionCtx, cancel := context.WithCancel(a.baseCtx)
+	if err := a.runPreLaunchCommand(sessionCtx, adv.PreLaunchCommand, adv.PreLaunchWait); err != nil {
+		cancel()
+		return err
+	}
 	if err := session.Start(sessionCtx); err != nil {
 		a.mu.Lock()
 		delete(a.sessions, name)
 		a.mu.Unlock()
 		cancel()
 		return fmt.Errorf("app: 启动实例 %q 失败: %w", name, err)
+	}
+	if pid := session.Info().PID; pid > 0 {
+		go a.applyProcessPriority(pid, adv.ProcessPriority)
+		if title := windowTitleFor(adv.WindowTitle, name, identity.Account.Username, string(identity.Token.Method)); title != "" {
+			go a.applyWindowTitle(sessionCtx, pid, title)
+		}
 	}
 	a.sessionWG.Add(1)
 	go func() {
@@ -298,19 +349,75 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 	return nil
 }
 
-// cmdInstallVersion 安装版本与可选加载器。
-func (a *App) cmdInstallVersion(ctx context.Context, versionID, loaderID, loaderVersion string) error {
-	if a.installer == nil {
+// cmdInstallVersion 安装版本与可选加载器，成功后创建并选中同名实例。
+func (a *App) cmdInstallVersion(ctx context.Context, req ui.InstallRequest) error {
+	if a.installer == nil || a.instances == nil {
 		return fmt.Errorf("app: 尚未启动")
 	}
-	task, taskCtx := a.beginTask(ctx, "安装 "+versionID, "install", func(rctx context.Context) error {
-		return a.cmdInstallVersion(rctx, versionID, loaderID, loaderVersion)
+	name := strings.TrimSpace(req.InstanceName)
+	if name == "" {
+		return fmt.Errorf("app: 实例名称不能为空")
+	}
+	task, taskCtx := a.beginTask(ctx, "安装 "+name, "install", func(rctx context.Context) error {
+		return a.cmdInstallVersion(rctx, req)
 	})
-	err := a.installer.InstallVersion(taskCtx, versionID, loaderID, loaderVersion, func(p install.Progress) {
-		a.tasks.Update(task, "", int64(p.Done), int64(p.Total), 0)
-	})
+	err := a.installVersionTask(taskCtx, task, name, req)
 	a.tasks.Finish(task, err)
 	return err
+}
+
+// installVersionTask 校验组合与附加项、预占实例并执行安装；任一步失败都删除本次创建的实例目录。
+func (a *App) installVersionTask(ctx context.Context, task int64, name string, req ui.InstallRequest) error {
+	sel, addonFiles, err := a.resolveInstallSelection(ctx, req)
+	if err != nil {
+		return err
+	}
+	spec := versionInstallSpec{VersionID: strings.TrimSpace(req.VersionID)}
+	if sel.MainLoader != "" && sel.MainLoader != loader.Vanilla {
+		spec.Main, spec.MainVersion = sel.MainLoader, sel.LoaderVersion
+	}
+	if sel.OptiFine != "" {
+		spec.UseOptiFine, spec.OptiFineVersion = true, sel.OptiFine
+	}
+	if sel.LiteLoader != "" {
+		spec.UseLiteLoader, spec.LiteLoaderVersion = true, sel.LiteLoader
+	}
+	inst, err := a.instances.CreateAt(ctx, instance.Instance{
+		Name: name, VersionID: strings.TrimSpace(req.VersionID), Isolated: req.Isolated,
+	}, strings.TrimSpace(req.InstanceLocation))
+	if err != nil {
+		return err
+	}
+	fail := func(orig error) error {
+		cleanupCtx := context.WithoutCancel(ctx)
+		if delErr := a.instances.Delete(cleanupCtx, inst.Name); delErr != nil {
+			orig = errors.Join(orig, fmt.Errorf("app: 清理安装实例目录失败: %w", delErr))
+		}
+		a.refreshInstances(cleanupCtx)
+		return orig
+	}
+	finalID, err := a.installer.InstallSelected(ctx, spec, func(p install.Progress) {
+		a.tasks.Update(task, "", int64(p.Done), int64(p.Total), 0)
+	})
+	if err != nil {
+		return fail(err)
+	}
+	inst.VersionID = finalID
+	if err := a.instances.Save(context.WithoutCancel(ctx), inst); err != nil {
+		return fail(fmt.Errorf("app: 保存实例版本失败: %w", err))
+	}
+	instanceDir, err := a.instances.Dir(inst.Name)
+	if err != nil {
+		return fail(err)
+	}
+	if err := a.installAddons(ctx, task, instanceDir, inst, addonFiles); err != nil {
+		return fail(err)
+	}
+	a.refreshInstances(context.WithoutCancel(ctx))
+	if a.UI != nil && a.configSnapshot().Manage.AutoSelectInstance {
+		a.UI.SelectedInstance = inst.Name
+	}
+	return nil
 }
 
 // cmdImportModpack 导入本地整合包为隔离实例。
@@ -345,13 +452,25 @@ func (a *App) cmdImportModpack(ctx context.Context, path string) (err error) {
 		if err := spec.Validate(); err != nil {
 			return fmt.Errorf("app: %w", err)
 		}
-		versionID = spec.VersionID()
+		if a.loaders == nil {
+			return fmt.Errorf("app: 尚未启动")
+		}
+		profile, resolveErr := a.loaders.Resolve(taskCtx, spec, loader.ResolveOptions{
+			GameDir: a.Root, JavaPath: a.configSnapshot().JavaPath, CacheDir: filepath.Join(a.CacheDir, "loaders"),
+		})
+		if resolveErr != nil {
+			return fmt.Errorf("app: 解析整合包加载器失败: %w", resolveErr)
+		}
+		versionID = profile.VersionID
 	}
 	inst, err := a.instances.Create(taskCtx, instance.Instance{Name: name, VersionID: versionID, Isolated: true})
 	if err != nil {
 		return err
 	}
-	instDir := filepath.Join(a.InstancesDir, inst.Name)
+	instDir, err := a.instances.Dir(inst.Name)
+	if err != nil {
+		return err
+	}
 	var mu sync.Mutex
 	err = modpack.Install(taskCtx, archive, manifest, modpack.Options{
 		InstanceDir: instDir,
@@ -375,12 +494,20 @@ func (a *App) cmdImportModpack(ctx context.Context, path string) (err error) {
 		return fmt.Errorf("app: 导入整合包失败: %w", err)
 	}
 	a.refreshInstances(context.WithoutCancel(ctx))
+	if a.UI != nil && a.configSnapshot().Manage.AutoSelectInstance {
+		a.UI.SelectedInstance = inst.Name
+	}
 	return nil
 }
 
 // cmdCreateInstance 新建一个实例并刷新快照。
 func (a *App) cmdCreateInstance(ctx context.Context, name, versionID string) error {
-	if _, err := a.instances.Create(ctx, instance.Instance{Name: strings.TrimSpace(name), VersionID: strings.TrimSpace(versionID), Isolated: true}); err != nil {
+	return a.cmdCreateInstanceAt(ctx, name, versionID, "")
+}
+
+// cmdCreateInstanceAt 在指定实例文件夹（空为默认根）创建实例并刷新快照。
+func (a *App) cmdCreateInstanceAt(ctx context.Context, name, versionID, location string) error {
+	if _, err := a.instances.CreateAt(ctx, instance.Instance{Name: strings.TrimSpace(name), VersionID: strings.TrimSpace(versionID), Isolated: true}, strings.TrimSpace(location)); err != nil {
 		return err
 	}
 	a.refreshInstances(ctx)
@@ -417,6 +544,8 @@ func (a *App) cmdSaveSettings(ctx context.Context, s ui.SettingsView) error {
 	cfg.MaxConcurrentDownloads = s.MaxConcurrentDownloads
 	cfg.MaxConnections = s.MaxConnections
 	cfg.SpeedLimitKBps = s.SpeedLimitKBps
+	cfg.UI.MaxLogLines = s.MaxLogLines
+	cfg.Launch.DisableCrashAnalysis = s.DisableCrashAnalysis
 	cfg.Launch.MemoryMode = s.MemoryMode
 	if cfg.Launch.MemoryMode == "" {
 		cfg.Launch.MemoryMode = config.MemoryModeAuto
@@ -428,6 +557,12 @@ func (a *App) cmdSaveSettings(ctx context.Context, s ui.SettingsView) error {
 	cfg.Launch.WindowHeight = s.WindowHeight
 	cfg.Launch.Fullscreen = s.Fullscreen
 	cfg.Launch.AutoJoinServer = strings.TrimSpace(s.AutoJoinServer)
+	applyExtendedSettings(&cfg, s)
+	if s.ProxyPassword != "" {
+		if err := store.PutSecret(ctx, a.SecretsDir, a.Platform, "proxy.password", []byte(s.ProxyPassword)); err != nil {
+			return fmt.Errorf("app: 保存代理密码失败: %w", err)
+		}
+	}
 	if s.ThemeName != "" {
 		spec, ok := a.Themes[s.ThemeName]
 		if !ok {

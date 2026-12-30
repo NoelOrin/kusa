@@ -48,6 +48,37 @@ func Delete(ctx context.Context, savesDir, id string) error {
 	return nil
 }
 
+// Trash 校验存档目录并通过 move 把它移到回收站。
+//
+// move 由调用方注入（通常为平台回收站能力）；不支持回收站的平台会返回错误，
+// 由上层决定是否转为永久删除确认。
+func Trash(ctx context.Context, savesDir, id string, move func(context.Context, string) error) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("saves: 移入回收站已取消: %w", err)
+	}
+	if move == nil {
+		return fmt.Errorf("saves: 缺少回收站实现")
+	}
+	dir, err := validateID(savesDir, id)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("saves: 存档 %q 不存在: %w", id, ErrNotFound)
+		}
+		return fmt.Errorf("saves: 检查 %s 失败: %w", dir, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("saves: %q 不是存档目录: %w", id, ErrNotFound)
+	}
+	if err := move(ctx, dir); err != nil {
+		return fmt.Errorf("saves: 移入回收站失败: %w", err)
+	}
+	return nil
+}
+
 // Export 把指定存档打包为 zip（zip 内以存档目录名为根，可被 Import 还原）。
 //
 // 先写 dest.part 再 rename；目标位于存档目录内部时拒绝，避免把备份写进自身。

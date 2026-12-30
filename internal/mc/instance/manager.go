@@ -29,38 +29,7 @@ func NewManager(instancesRoot, gameRoot string) *Manager {
 //
 // 任一步失败都会删除新建的实例目录，不留半成品；同名实例已存在返回 ErrDuplicate。
 func (m *Manager) Create(ctx context.Context, spec Instance) (Instance, error) {
-	if err := ctx.Err(); err != nil {
-		return Instance{}, fmt.Errorf("instance: 创建实例已取消: %w", err)
-	}
-	if err := spec.Validate(); err != nil {
-		return Instance{}, err
-	}
-
-	dir := filepath.Join(m.InstancesRoot, spec.Name)
-	if _, err := os.Stat(dir); err == nil {
-		return Instance{}, fmt.Errorf("instance: %w: %q", ErrDuplicate, spec.Name)
-	} else if !os.IsNotExist(err) {
-		return Instance{}, fmt.Errorf("instance: 检查实例目录 %s 失败: %w", dir, err)
-	}
-
-	now := time.Now()
-	if spec.CreatedAt.IsZero() {
-		spec.CreatedAt = now
-	}
-	spec.UpdatedAt = now
-
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return Instance{}, fmt.Errorf("instance: 创建实例目录失败: %w", err)
-	}
-	if err := EnsureLayout(LayoutFor(dir, spec)); err != nil {
-		os.RemoveAll(dir)
-		return Instance{}, err
-	}
-	if err := m.writeMeta(dir, spec); err != nil {
-		os.RemoveAll(dir)
-		return Instance{}, err
-	}
-	return spec, nil
+	return m.CreateAt(ctx, spec, "")
 }
 
 // Get 读取指定实例的元数据。
@@ -71,16 +40,9 @@ func (m *Manager) Get(ctx context.Context, name string) (Instance, error) {
 	if err := validateName(name); err != nil {
 		return Instance{}, err
 	}
-	dir := filepath.Join(m.InstancesRoot, name)
-	info, err := os.Stat(dir)
+	dir, err := m.Dir(name)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return Instance{}, fmt.Errorf("instance: %w: %q", ErrNotFound, name)
-		}
-		return Instance{}, fmt.Errorf("instance: 检查 %s 失败: %w", dir, err)
-	}
-	if !info.IsDir() {
-		return Instance{}, fmt.Errorf("instance: %w: %q 不是目录", ErrNotFound, name)
+		return Instance{}, err
 	}
 	return m.readMeta(dir, name)
 }
@@ -94,12 +56,9 @@ func (m *Manager) Save(ctx context.Context, spec Instance) error {
 		return err
 	}
 
-	dir := filepath.Join(m.InstancesRoot, spec.Name)
-	if _, err := os.Stat(dir); err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("instance: %w: %q", ErrNotFound, spec.Name)
-		}
-		return fmt.Errorf("instance: 检查 %s 失败: %w", dir, err)
+	dir, err := m.Dir(spec.Name)
+	if err != nil {
+		return err
 	}
 	existing, err := m.readMeta(dir, spec.Name)
 	if err != nil {
@@ -123,15 +82,33 @@ func (m *Manager) Delete(ctx context.Context, name string) error {
 	if err := validateName(name); err != nil {
 		return err
 	}
-	dir := filepath.Join(m.InstancesRoot, name)
-	if _, err := os.Stat(dir); err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("instance: %w: %q", ErrNotFound, name)
-		}
-		return fmt.Errorf("instance: 检查 %s 失败: %w", dir, err)
+	dir, err := m.Dir(name)
+	if err != nil {
+		return err
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("instance: 删除实例 %q 失败: %w", name, err)
+	}
+	return nil
+}
+
+// Trash 校验实例目录并通过 move 把它移到回收站，不触碰共享的 GameRoot。
+func (m *Manager) Trash(ctx context.Context, name string, move func(context.Context, string) error) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("instance: 移入回收站已取消: %w", err)
+	}
+	if move == nil {
+		return fmt.Errorf("instance: 缺少回收站实现")
+	}
+	if err := validateName(name); err != nil {
+		return err
+	}
+	dir, err := m.Dir(name)
+	if err != nil {
+		return err
+	}
+	if err := move(ctx, dir); err != nil {
+		return fmt.Errorf("instance: 移入回收站失败: %w", err)
 	}
 	return nil
 }
@@ -153,18 +130,17 @@ func (m *Manager) Rename(ctx context.Context, from, to string) (Instance, error)
 		return m.Get(ctx, from)
 	}
 
-	fromDir := filepath.Join(m.InstancesRoot, from)
-	toDir := filepath.Join(m.InstancesRoot, to)
-	if _, err := os.Stat(fromDir); err != nil {
-		if os.IsNotExist(err) {
-			return Instance{}, fmt.Errorf("instance: %w: %q", ErrNotFound, from)
-		}
-		return Instance{}, fmt.Errorf("instance: 检查 %s 失败: %w", fromDir, err)
+	fromDir, err := m.Dir(from)
+	if err != nil {
+		return Instance{}, err
 	}
-	if _, err := os.Stat(toDir); err == nil {
+	toDir := filepath.Join(filepath.Dir(fromDir), to)
+	duplicated, err := m.hasDuplicatedName(to, "")
+	if err != nil {
+		return Instance{}, err
+	}
+	if duplicated {
 		return Instance{}, fmt.Errorf("instance: %w: %q", ErrDuplicate, to)
-	} else if !os.IsNotExist(err) {
-		return Instance{}, fmt.Errorf("instance: 检查 %s 失败: %w", toDir, err)
 	}
 
 	inst, err := m.readMeta(fromDir, from)
@@ -196,7 +172,11 @@ func (m *Manager) Layout(name string) (Layout, error) {
 	if err != nil {
 		return Layout{}, err
 	}
-	return LayoutFor(filepath.Join(m.InstancesRoot, name), inst), nil
+	dir, err := m.Dir(name)
+	if err != nil {
+		return Layout{}, err
+	}
+	return LayoutFor(dir, inst), nil
 }
 
 // readMeta 读取实例目录下的 instance.json。

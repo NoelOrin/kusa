@@ -118,6 +118,7 @@ func (s *State) viewSetupLaunch(c *ui.Context) {
 			field.Input(c, &s.SettingsDraft.ExtraGame, field.InputProps{Variant: field.InputFilled, Placeholder: s.tr(i18n.SettingsExtraGamePlaceholder)})
 		})
 		uiHint(c, s.tr(i18n.SetupLaunchInheritHint))
+		s.viewLaunchAdvanced(c)
 		s.saveRow(c)
 	})
 }
@@ -137,6 +138,10 @@ func (s *State) viewSetupJava(c *ui.Context) {
 			choose := uiButtonSecondary(c, s.tr(i18n.ActionChooseFile))
 			if choose.Clicked() {
 				s.chooseJavaPath()
+			}
+			refresh := uiButtonSecondary(c, s.tr(i18n.ActionRefreshJava))
+			if refresh.Clicked() {
+				s.refreshJava()
 			}
 		})
 		s.saveRow(c)
@@ -179,12 +184,7 @@ func (s *State) viewSetupJava(c *ui.Context) {
 // viewSetupGameManage 绘制游戏管理子页：下载性能。
 func (s *State) viewSetupGameManage(c *ui.Context) {
 	uiCard(c, s.tr(i18n.SetupGameManageDownload), func() {
-		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			s.numberField(c, i18n.SettingsMaxConcurrent, &s.SettingsDraft.MaxConcurrentDownloads, 1, 64, 1)
-			s.numberField(c, i18n.SettingsMaxConnections, &s.SettingsDraft.MaxConnections, 0, 256, 1)
-			s.numberField(c, i18n.SettingsSpeedLimit, &s.SettingsDraft.SpeedLimitKBps, 0, 1048576, 64)
-		})
-		s.saveRow(c)
+		s.viewManageSettings(c)
 	})
 }
 
@@ -198,16 +198,36 @@ func (s *State) viewSetupUI(c *ui.Context) {
 	uiCard(c, s.tr(i18n.ThemeCustomTitle), func() {
 		s.viewThemeEditor(c)
 	})
+	uiCard(c, s.tr(i18n.SettingsHomepageTitle), func() {
+		s.viewHomepageSettings(c)
+	})
+	uiCard(c, s.tr(i18n.SettingsHiddenPagesTitle), func() {
+		s.viewHiddenPagesSettings(c)
+	})
 }
 
 // viewSetupLanguage 绘制语言子页。
 func (s *State) viewSetupLanguage(c *ui.Context) {
 	uiCard(c, s.tr(i18n.SetupLanguageTitle), func() {
-		field.Select(c, &s.SettingsDraft.Language, field.SelectProps{Variant: field.InputFilled,
-			Options: []field.SelectOption{
-				{Value: i18n.LangChinese, Label: s.tr(i18n.LabelLanguageZh)},
-				{Value: i18n.LangEnglish, Label: s.tr(i18n.LabelLanguageEn)},
-			},
+		s.switchRow(c, &s.SettingsDraft.LanguageAuto, i18n.SettingsLanguageAuto)
+		uiHint(c, s.tr(i18n.SettingsLanguageAutoHint))
+		if !s.SettingsDraft.LanguageAuto {
+			field.Select(c, &s.SettingsDraft.Language, field.SelectProps{Variant: field.InputFilled,
+				Options: []field.SelectOption{
+					{Value: i18n.LangChinese, Label: s.tr(i18n.LabelLanguageZh)},
+					{Value: i18n.LangEnglish, Label: s.tr(i18n.LabelLanguageEn)},
+				},
+			})
+		}
+		s.formField(c, i18n.SettingsRegionFormat, func() {
+			field.Select(c, &s.SettingsDraft.RegionFormat, field.SelectProps{Variant: field.InputFilled,
+				Options: []field.SelectOption{
+					{Value: "", Label: s.tr(i18n.SettingsRegionFormatSystem)},
+					{Value: "language", Label: s.tr(i18n.SettingsRegionFormatLanguage)},
+					{Value: "zh-CN", Label: s.tr(i18n.SettingsRegionFormatZh)},
+					{Value: "en-US", Label: s.tr(i18n.SettingsRegionFormatEn)},
+				},
+			})
 		})
 		s.saveRow(c)
 	})
@@ -267,6 +287,12 @@ func (s *State) viewSetupMisc(c *ui.Context) {
 		})
 		s.saveRow(c)
 	})
+	uiCard(c, s.tr(i18n.SettingsNetworkTitle), func() {
+		s.viewNetworkSettings(c)
+	})
+	uiCard(c, s.tr(i18n.SettingsImportExportTitle), func() {
+		s.viewImportExportSettings(c)
+	})
 }
 
 // viewSetupAbout 绘制软件信息子页。
@@ -277,17 +303,18 @@ func (s *State) viewSetupAbout(c *ui.Context) {
 			brandSeal(c, 44)
 			ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
 				brandWordmark(c, 3, tk.Text)
-				ui.Text(c, s.tr(i18n.SetupAboutBody)).FontSize(11.5).TextColor(tk.TextSecondary).LineHeight(1.7)
+				ui.Text(c, s.tr(i18n.AboutBodyLong)).FontSize(11.5).TextColor(tk.TextSecondary).LineHeight(1.7)
 				ui.Text(c, s.tr(i18n.BrandTagline)).FontSize(11.5).
 					TextColor(tk.TextTertiary).SingleLine()
 			})
 		})
-		s.detailRow(c, i18n.SetupVersionLabel, "v0.1.0")
+		s.detailRow(c, i18n.SetupVersionLabel, s.versionText())
 		link := uiLinkButton(c, s.tr(i18n.NavHelp))
 		if link.Clicked() {
 			s.Select(PageHelp)
 		}
 	})
+	s.viewAboutExtra(c)
 }
 
 // viewSetupUpdate 绘制软件更新子页。
@@ -422,13 +449,7 @@ func (s *State) updateApplyStageText() string {
 
 // viewSetupFeedback 绘制反馈子页。
 func (s *State) viewSetupFeedback(c *ui.Context) {
-	uiCard(c, s.tr(i18n.SetupFeedbackTitle), func() {
-		uiValue(c, s.tr(i18n.SetupFeedbackBody))
-		link := uiLinkButton(c, s.tr(i18n.NavHelp))
-		if link.Clicked() {
-			s.Select(PageHelp)
-		}
-	})
+	s.viewSetupFeedbackExt(c)
 }
 
 // numberField 绘制「标签 + 数字输入」的一列。

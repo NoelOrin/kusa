@@ -10,6 +10,8 @@ const (
 	TopicLaunchOutput = "launch.output"
 	// TopicLaunchExit 由启动域发布，At 为 Unix 秒时间戳。
 	TopicLaunchExit = "launch.exit"
+	// TopicLaunchStage 由启动域发布，表示游戏日志监控阶段推进。
+	TopicLaunchStage = "launch.stage"
 	// TopicConfigChanged 由 app.SetConfig 在配置落盘后发布。
 	TopicConfigChanged = "config.changed"
 	// TopicUpdateAvailable 由 app/update.Checker 发现新版本时发布。
@@ -50,6 +52,8 @@ type LaunchOutput struct {
 	Instance string
 	Line     string
 	Seq      uint64
+	// Level 是解析出的日志级别（INFO/WARN/ERROR/FATAL/DEBUG/TRACE）。
+	Level string
 }
 
 // LaunchExit 是启动进程退出的只读快照。
@@ -64,6 +68,14 @@ type LaunchExit struct {
 	Evidence []string
 	// LogPath 是本次会话日志文件路径。
 	LogPath string
+}
+
+// LaunchStage 是启动阶段推进的只读快照。
+type LaunchStage struct {
+	// Instance 是实例/会话标识。
+	Instance string
+	// Stage 是阶段标识：starting / log_seen / user_set / lwjgl / openal / textures。
+	Stage string
 }
 
 // ConfigChanged 是配置变更后的只读快照；Theme 为 cfg.Theme.Name。

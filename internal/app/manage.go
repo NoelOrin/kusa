@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/NoelOrin/kusa/internal/mc/instance"
@@ -20,7 +19,11 @@ func (a *App) instanceLayout(ctx context.Context, name string) (instance.Instanc
 	if err != nil {
 		return instance.Instance{}, instance.Layout{}, err
 	}
-	return inst, instance.LayoutFor(filepath.Join(a.InstancesDir, inst.Name), inst), nil
+	dir, err := a.instances.Dir(inst.Name)
+	if err != nil {
+		return instance.Instance{}, instance.Layout{}, err
+	}
+	return inst, instance.LayoutFor(dir, inst), nil
 }
 
 // cmdImportMod 把本地 mod 文件复制到实例 mods 目录。
@@ -47,6 +50,15 @@ func (a *App) cmdDeleteMod(ctx context.Context, name, fileName string) error {
 	return modmeta.Delete(ctx, layout.ModsDir, fileName)
 }
 
+// cmdTrashMod 把实例的 mod 文件移到回收站；平台不支持时返回包装后的 ErrUnsupported。
+func (a *App) cmdTrashMod(ctx context.Context, name, fileName string) error {
+	_, layout, err := a.instanceLayout(ctx, name)
+	if err != nil {
+		return err
+	}
+	return modmeta.Trash(ctx, layout.ModsDir, fileName, a.Platform.MoveToTrash)
+}
+
 // cmdDeleteSave 删除实例的指定存档。
 func (a *App) cmdDeleteSave(ctx context.Context, name, id string) error {
 	_, layout, err := a.instanceLayout(ctx, name)
@@ -54,6 +66,15 @@ func (a *App) cmdDeleteSave(ctx context.Context, name, id string) error {
 		return err
 	}
 	return saves.Delete(ctx, layout.SavesDir, id)
+}
+
+// cmdTrashSave 把实例的存档目录移到回收站；平台不支持时返回包装后的 ErrUnsupported。
+func (a *App) cmdTrashSave(ctx context.Context, name, id string) error {
+	_, layout, err := a.instanceLayout(ctx, name)
+	if err != nil {
+		return err
+	}
+	return saves.Trash(ctx, layout.SavesDir, id, a.Platform.MoveToTrash)
 }
 
 // cmdExportSave 把指定存档导出为 zip。

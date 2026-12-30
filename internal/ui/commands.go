@@ -12,14 +12,89 @@ import (
 // errActionUnavailable 表示 app 尚未注入对应命令。
 var errActionUnavailable = errors.New("ui: action unavailable")
 
+// InstallRequest 是一次版本安装请求：在指定实例名下安装游戏版本与可选加载器。
+type InstallRequest struct {
+	// InstanceName 是安装完成后创建的实例名。
+	InstanceName string
+	// InstanceLocation 是实例父文件夹；空表示使用默认实例根目录。
+	InstanceLocation string
+	// VersionID 是 Minecraft 游戏版本。
+	VersionID string
+	// Isolated 表示是否启用版本隔离。
+	Isolated bool
+	// LoaderID 是主加载器标识；空或 vanilla 表示原版或仅附加加载器。
+	LoaderID string
+	// LoaderVersion 是加载器版本；空表示默认版本。
+	LoaderVersion string
+	// OptiFineVersion 是叠加的 OptiFine 版本；空表示不安装。
+	OptiFineVersion string
+	// LiteLoaderVersion 是叠加的 LiteLoader 版本；空表示不安装。
+	LiteLoaderVersion string
+	// OptiFineRequiredForge / OptiFineRequiredNeoForge 是界面缓存的 OptiFine 兼容要求，
+	// 仅用于实时提示，安装前由 app 以实际条目重新校验。
+	OptiFineRequiredForge    string
+	OptiFineRequiredNeoForge string
+	// Addons 是所选附加组件（Fabric API / Legacy Fabric API / OptiFabric）。
+	Addons []InstallAddonChoice
+}
+
+// InstallAddonChoice 是附加组件选择：FileID 为空且未禁用时自动选最新兼容版。
+type InstallAddonChoice struct {
+	Kind     string
+	FileID   string
+	Disabled bool
+}
+
+// InstallAddonFileView 是附加组件可选文件摘要。
+type InstallAddonFileView struct {
+	ID          string
+	Name        string
+	Version     string
+	ReleaseType string
+}
+
+// PackageVersionView 是安装包页面的一行可下载版本或加载器安装器。
+type PackageVersionView struct {
+	Version     string
+	ReleaseType string
+}
+
+// InstallCheckView 是安装配置的兼容性提示。
+type InstallCheckView struct {
+	// Conflict 非空表示组合不兼容，不能开始安装。
+	Conflict string
+	// Warnings 是结构化警告代码，由 UI 转成本地化文案。
+	Warnings []string
+}
+
 // Commands 是由 app 注入的命令集合；UI 只经这些函数触发业务动作。
 //
 // 命令的具体实现与异步调度在 app 侧，UI 只负责调用并记录返回的错误。
 type Commands struct {
 	// Launch 启动指定实例。
 	Launch func(ctx context.Context, instance string) error
-	// InstallVersion 安装指定版本与加载器。
-	InstallVersion func(ctx context.Context, versionID, loaderID, loaderVersion string) error
+	// InstallVersion 安装指定版本与加载器，成功后创建同名实例。
+	InstallVersion func(ctx context.Context, req InstallRequest) error
+	// CheckInstall 评估加载器组合的冲突与警告（纯规则，无网络）。
+	CheckInstall func(req InstallRequest) InstallCheckView
+	// ListInstallAddonFiles 返回附加组件指定游戏版本的可选文件。
+	ListInstallAddonFiles func(ctx context.Context, kind, gameVersion string) ([]InstallAddonFileView, error)
+	// InstanceRoot 返回实例根目录，用于安装页显示实例位置。
+	InstanceRoot func() string
+	// InstanceRoots 返回默认与额外登记的全部实例文件夹。
+	InstanceRoots func() []string
+	// SelectFolder 弹出系统文件夹选择框；取消时返回空字符串。
+	SelectFolder func(ctx context.Context) (string, error)
+	// AddInstanceRoot 登记一个包含实例子目录的文件夹。
+	AddInstanceRoot func(ctx context.Context, dir string) error
+	// ListPackageVersions 返回安装包页面的版本列表；gameVersion 为空时返回与游戏版本无关的安装器列表。
+	ListPackageVersions func(ctx context.Context, loaderID, gameVersion string) ([]PackageVersionView, error)
+	// SaveMinecraftVersion 弹窗选择目录并另存版本清单与客户端核心 jar。
+	SaveMinecraftVersion func(ctx context.Context, versionID string) error
+	// SaveMinecraftServer 弹窗选择目录并另存版本清单与服务端 jar。
+	SaveMinecraftServer func(ctx context.Context, versionID string) error
+	// SaveLoaderPackage 弹窗选择保存位置并下载指定加载器安装器。
+	SaveLoaderPackage func(ctx context.Context, loaderID, gameVersion, version string) error
 	// ImportModpack 从本地整合包路径导入实例。
 	ImportModpack func(ctx context.Context, path string) error
 	// SearchComp 按条件检索资源项目。
@@ -30,10 +105,28 @@ type Commands struct {
 	ListLoaderVersions func(ctx context.Context, loaderID, gameVersion string) ([]LoaderVersionView, error)
 	// CompFiles 返回资源项目的文件列表。
 	CompFiles func(ctx context.Context, source, projectID string) ([]CompFileView, error)
+	// CompProject 返回资源项目详情。
+	CompProject func(ctx context.Context, source, projectID string) (CompProjectView, error)
+	// SaveCompFile 弹窗选择位置并另存资源文件。
+	SaveCompFile func(ctx context.Context, source, projectType, projectID, fileID string) error
 	// CompFavorites 返回收藏的资源项目。
 	CompFavorites func(ctx context.Context) ([]CompProjectView, error)
 	// ToggleCompFavorite 添加或取消收藏。
 	ToggleCompFavorite func(ctx context.Context, source, projectID, title, summary string, on bool) error
+	// CompFavoriteGroups 返回收藏分组名（不含默认分组）。
+	CompFavoriteGroups func(ctx context.Context) ([]string, error)
+	// CreateCompFavoriteGroup 创建收藏分组。
+	CreateCompFavoriteGroup func(ctx context.Context, name string) error
+	// RenameCompFavoriteGroup 重命名收藏分组。
+	RenameCompFavoriteGroup func(ctx context.Context, oldName, newName string) error
+	// DeleteCompFavoriteGroup 删除收藏分组。
+	DeleteCompFavoriteGroup func(ctx context.Context, name string) error
+	// SetCompFavoriteGroup 移动收藏到分组。
+	SetCompFavoriteGroup func(ctx context.Context, source, projectID, group string) error
+	// CheckModUpdates 检查实例启用模组的可用更新。
+	CheckModUpdates func(ctx context.Context, instance string) ([]ModUpdateView, error)
+	// UpdateCompMod 下载并替换实例中的模组文件到指定新版本。
+	UpdateCompMod func(ctx context.Context, instance, oldFileName, source, projectID, fileID string) error
 	// InstallComp 下载资源项目文件（含必需依赖）到实例或导入整合包。
 	InstallComp func(ctx context.Context, source, projectType, projectID, fileID, instance, gameVersion, loader string) error
 	// ListAccounts 返回账号列表与当前活跃账号 ID。
@@ -56,12 +149,16 @@ type Commands struct {
 	ImportMod func(ctx context.Context, instance, path string) error
 	// DeleteMod 删除实例的 mod 文件。
 	DeleteMod func(ctx context.Context, instance, fileName string) error
+	// TrashMod 把实例的 mod 文件移到回收站；平台不支持时返回 platform.ErrUnsupported。
+	TrashMod func(ctx context.Context, instance, fileName string) error
 	// SaveInstance 更新实例设置。
 	SaveInstance func(ctx context.Context, s InstanceSettingsView) error
 	// RenameInstance 重命名实例。
 	RenameInstance func(ctx context.Context, from, to string) error
 	// DeleteInstance 删除实例。
 	DeleteInstance func(ctx context.Context, name string) error
+	// TrashInstance 把实例移到回收站。
+	TrashInstance func(ctx context.Context, name string) error
 	// ExportInstance 导出实例压缩包到目标路径。
 	ExportInstance func(ctx context.Context, name, dest string) error
 	// ExportModpack 把实例的 mods 与 config 导出为整合包 zip。
@@ -78,6 +175,8 @@ type Commands struct {
 	ImportSave func(ctx context.Context, instance, path string) error
 	// DeleteSave 删除实例的指定存档。
 	DeleteSave func(ctx context.Context, instance, id string) error
+	// TrashSave 把实例的指定存档移到回收站。
+	TrashSave func(ctx context.Context, instance, id string) error
 	// ExportSave 把实例的指定存档导出为 zip。
 	ExportSave func(ctx context.Context, instance, id, dest string) error
 	// ListJava 返回探测到的 Java 运行时。
@@ -90,8 +189,30 @@ type Commands struct {
 	CancelTask func(ctx context.Context, id int64) error
 	// RetryTask 重试失败或已取消的后台任务。
 	RetryTask func(ctx context.Context, id int64) error
+	// ListSessions 返回运行中的游戏会话快照（每帧读取）。
+	ListSessions func() []SessionView
+	// CancelLaunch 结束指定实例的游戏会话进程。
+	CancelLaunch func(ctx context.Context, instance string) error
+	// KillLaunch 强制结束指定实例的游戏会话进程。
+	KillLaunch func(ctx context.Context, instance string) error
+	// ExportStack 导出指定实例运行中游戏的 Java 线程栈到目标路径。
+	ExportStack func(ctx context.Context, instance, dest string) error
+	// ExportCrashReport 导出崩溃报告（.txt 或 .zip）到目标路径。
+	ExportCrashReport func(ctx context.Context, req CrashReportRequest, dest string) error
+	// ExportSettings 导出当前启动器设置 JSON 到目标路径。
+	ExportSettings func(ctx context.Context, dest string) error
+	// ImportSettings 从 JSON 文件导入设置并应用。
+	ImportSettings func(ctx context.Context, path string) error
+	// ListFeedback 拉取仓库反馈（GitHub issues）列表。
+	ListFeedback func(ctx context.Context) ([]FeedbackItemView, error)
+	// GetAccountSkinImage 读取账号皮肤纹理 PNG 字节。
+	GetAccountSkinImage func(ctx context.Context, id string) ([]byte, error)
+	// ReadTextFile 读取文本文件内容（自定义主页等）。
+	ReadTextFile func(ctx context.Context, path string) (string, error)
 	// CreateInstance 新建实例。
 	CreateInstance func(ctx context.Context, name, versionID string) error
+	// CreateInstanceAt 在指定实例文件夹（空为默认根）新建实例。
+	CreateInstanceAt func(ctx context.Context, name, versionID, location string) error
 	// SelectSavePath 弹出保存文件对话框并返回路径。
 	SelectSavePath func(ctx context.Context, defaultName string) (string, error)
 	// SaveSettings 保存设置。
@@ -152,6 +273,44 @@ type TunnelView struct {
 	Network string
 }
 
+// SessionView 是运行中游戏会话的只读快照。
+type SessionView struct {
+	// Instance 是实例名/会话标识。
+	Instance string
+	// PID 是游戏进程 PID。
+	PID int
+	// State 是会话状态（starting/running）。
+	State string
+	// StartedAt 是进程启动时间（Unix 毫秒）。
+	StartedAt int64
+}
+
+// CrashReportRequest 是导出崩溃报告所需的一次崩溃快照。
+type CrashReportRequest struct {
+	// Instance 是实例名。
+	Instance string
+	// Reason 是原因摘要。
+	Reason string
+	// At 是崩溃时间（Unix 秒）。
+	At int64
+	// Cause 是原因分类 ID。
+	Cause string
+	// Evidence 是诊断命中的证据行。
+	Evidence []string
+	// LogPath 是会话日志路径。
+	LogPath string
+}
+
+// FeedbackItemView 是一条仓库反馈（issue）的只读摘要。
+type FeedbackItemView struct {
+	Number    int
+	Title     string
+	State     string
+	URL       string
+	Labels    []string
+	UpdatedAt int64
+}
+
 // SettingsView 是配置的只读副本；UI 不 import config。
 type SettingsView struct {
 	// Language 是语言标识。
@@ -186,6 +345,48 @@ type SettingsView struct {
 	MaxConnections int
 	// SpeedLimitKBps 是限速 KB/s。
 	SpeedLimitKBps int
+	// MaxLogLines 是实时日志最大保留行数；0 表示不限制。
+	MaxLogLines int
+	// DisableCrashAnalysis 表示禁用自动崩溃分析。
+	DisableCrashAnalysis bool
+	// —— 管理页 ——
+	VersionSource      string
+	HTTPProtocol       string
+	AutoSelectInstance bool
+	GameRoot           string
+	AutoInstallDeps    bool
+	ModManageStyle     string
+	// —— 网络 ——
+	ProxyMode        string
+	ProxyURL         string
+	ProxyUsername    string
+	ProxyPassword    string
+	ProxyHasPassword bool
+	DoH              bool
+	// —— 界面 ——
+	LanguageAuto             bool
+	RegionFormat             string
+	ShowTrivia               bool
+	LockWindowSize           bool
+	HomepagePreset           string
+	HomepageCustomPath       string
+	HomepageShowContinue     bool
+	HomepageShowRecent       bool
+	HomepageShowAnnouncement bool
+	HomepageShowUpdate       bool
+	HomepageShowTips         bool
+	HomepageShowLogs         bool
+	HiddenPages              []string
+	// —— 启动高级 ——
+	MemoryInitialMB    int
+	LockMemory         bool
+	CustomInfo         string
+	PreLaunchCommand   string
+	PreLaunchWait      bool
+	ProcessPriority    string
+	IPStack            string
+	LauncherVisibility string
+	WindowTitle        string
 	// DefaultMemoryMB 是全局默认最大堆内存；0 表示不添加 -Xmx。
 	DefaultMemoryMB int
 	// MemoryMode 是全局内存分配模式：auto 或 manual。
@@ -239,19 +440,28 @@ func (s *State) launchSelected() {
 	})
 }
 
-// installVersion 按下载页草稿安装版本与加载器。
+// installVersion 按安装向导草稿提交版本安装；提交后立即回到版本选择阶段。
 func (s *State) installVersion() {
-	d := s.Download
-	loader := d.LoaderID
-	if id, fixed := downloadLoaderID(s.Page); fixed {
-		loader = id
-	}
-	s.spawn(func(ctx context.Context) error {
+	req := s.installRequest()
+	started := s.spawn(func(ctx context.Context) error {
 		if s.Commands.InstallVersion == nil {
 			return errActionUnavailable
 		}
-		return s.Commands.InstallVersion(ctx, d.VersionID, loader, d.LoaderVersion)
+		return s.Commands.InstallVersion(ctx, req)
 	}, nil)
+	if started {
+		s.downloadConfiguring = false
+		s.Download = DownloadDraft{Isolated: true}
+		s.installNameEdited = false
+		s.installAutoName = ""
+		s.installLoaderOpen = ""
+		s.installAddonOpen = ""
+		s.LoaderVersions = nil
+		s.LoaderVersionsLoading = false
+		s.LoaderVersionsErr = ""
+		s.loaderVersionsFor = ""
+		s.clearAddonFiles()
+	}
 }
 
 // chooseModpackFile 选择整合包文件并写入草稿。
@@ -287,7 +497,12 @@ func (s *State) createInstance() {
 		if s.Commands.CreateInstance == nil {
 			return errActionUnavailable
 		}
-		if err := s.Commands.CreateInstance(ctx, d.Name, d.VersionID); err != nil {
+		location := strings.TrimSpace(d.Location)
+		if location != "" && s.Commands.CreateInstanceAt != nil {
+			if err := s.Commands.CreateInstanceAt(ctx, d.Name, d.VersionID, location); err != nil {
+				return err
+			}
+		} else if err := s.Commands.CreateInstance(ctx, d.Name, d.VersionID); err != nil {
 			return err
 		}
 		s.NewInstance = InstanceDraft{}

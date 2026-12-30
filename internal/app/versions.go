@@ -23,7 +23,7 @@ func (a *App) cmdListMinecraftVersions(ctx context.Context) ([]ui.VersionOptionV
 		if v.ID == "" {
 			continue
 		}
-		views = append(views, ui.VersionOptionView{ID: v.ID, Type: v.Type})
+		views = append(views, ui.VersionOptionView{ID: v.ID, Type: v.Type, URL: v.URL, ReleaseTime: v.ReleaseTime})
 	}
 	return views, nil
 }
@@ -50,7 +50,10 @@ func (a *App) cmdListLoaderVersions(ctx context.Context, loaderID, gameVersion s
 		if entry.Version == "" {
 			continue
 		}
-		views = append(views, ui.LoaderVersionView{Version: entry.Version, ReleaseType: entry.ReleaseType})
+		views = append(views, ui.LoaderVersionView{
+			Version: entry.Version, ReleaseType: entry.ReleaseType,
+			RequiredForgeVersion: entry.RequiredForgeVersion, RequiredNeoForgeVersion: entry.RequiredNeoForgeVersion,
+		})
 	}
 	return views, nil
 }

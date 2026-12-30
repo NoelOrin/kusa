@@ -27,6 +27,16 @@ type Store interface {
 	Favorites(ctx context.Context) ([]Favorite, error)
 	// SetFavorite 开启或关闭一条收藏。
 	SetFavorite(ctx context.Context, f Favorite, on bool) error
+	// FavoriteGroups 返回用户创建的收藏分组名（不含默认分组）。
+	FavoriteGroups(ctx context.Context) ([]string, error)
+	// SetFavoriteGroup 移动收藏到指定分组；空字符串表示默认分组。
+	SetFavoriteGroup(ctx context.Context, s Source, projectID, group string) error
+	// CreateFavoriteGroup 创建一个空收藏分组。
+	CreateFavoriteGroup(ctx context.Context, name string) error
+	// RenameFavoriteGroup 重命名分组并同步其收藏。
+	RenameFavoriteGroup(ctx context.Context, oldName, newName string) error
+	// DeleteFavoriteGroup 删除分组，组内收藏移回默认分组。
+	DeleteFavoriteGroup(ctx context.Context, name string) error
 }
 
 // CacheStore 是基于目录的 Store 实现：元数据缓存 30 分钟过期，收藏落 favorites.json。
@@ -232,6 +242,208 @@ func (c *CacheStore) readFavorites() ([]Favorite, error) {
 		return nil, fmt.Errorf("comp: 解析收藏失败: %w", err)
 	}
 	return favs, nil
+}
+
+const favoriteGroupsFile = "favorite_groups.json"
+
+// FavoriteGroups 读取用户创建的分组名。
+func (c *CacheStore) FavoriteGroups(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.readFavoriteGroups()
+}
+
+func (c *CacheStore) readFavoriteGroups() ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(c.root, favoriteGroupsFile))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("comp: 读取收藏分组失败: %w", err)
+	}
+	var groups []string
+	if err := json.Unmarshal(data, &groups); err != nil {
+		return nil, fmt.Errorf("comp: 解析收藏分组失败: %w", err)
+	}
+	return groups, nil
+}
+
+func (c *CacheStore) writeFavoriteGroups(groups []string) error {
+	if groups == nil {
+		groups = []string{}
+	}
+	data, err := json.Marshal(groups)
+	if err != nil {
+		return fmt.Errorf("comp: 编码收藏分组失败: %w", err)
+	}
+	return writeFileAtomic(c.root, favoriteGroupsFile, data)
+}
+
+func (c *CacheStore) writeFavorites(favs []Favorite) error {
+	data, err := json.Marshal(favs)
+	if err != nil {
+		return fmt.Errorf("comp: 编码收藏失败: %w", err)
+	}
+	return writeFileAtomic(c.root, "favorites.json", data)
+}
+
+// SetFavoriteGroup 把收藏移动到指定分组；目标分组不存在时自动创建。
+func (c *CacheStore) SetFavoriteGroup(ctx context.Context, s Source, projectID, group string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	group = strings.TrimSpace(group)
+	if !s.Valid() || projectID == "" {
+		return fmt.Errorf("comp: 收藏条目缺少合法来源或项目 ID: %w", ErrInvalid)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	favs, err := c.readFavorites()
+	if err != nil {
+		return err
+	}
+	idx := -1
+	for i := range favs {
+		if favs[i].Source == s && favs[i].ProjectID == projectID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return fmt.Errorf("comp: 收藏条目不存在: %w", ErrNotFound)
+	}
+	if group != "" {
+		groups, err := c.readFavoriteGroups()
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, g := range groups {
+			if g == group {
+				found = true
+				break
+			}
+		}
+		if !found {
+			groups = append(groups, group)
+			if err := c.writeFavoriteGroups(groups); err != nil {
+				return err
+			}
+		}
+	}
+	favs[idx].Group = group
+	return c.writeFavorites(favs)
+}
+
+// CreateFavoriteGroup 创建一个命名分组。
+func (c *CacheStore) CreateFavoriteGroup(ctx context.Context, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("comp: 分组名不能为空: %w", ErrInvalid)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	groups, err := c.readFavoriteGroups()
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		if g == name {
+			return fmt.Errorf("comp: 分组 %q 已存在: %w", name, ErrInvalid)
+		}
+	}
+	groups = append(groups, name)
+	return c.writeFavoriteGroups(groups)
+}
+
+// RenameFavoriteGroup 重命名分组并同步组内收藏。
+func (c *CacheStore) RenameFavoriteGroup(ctx context.Context, oldName, newName string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	oldName, newName = strings.TrimSpace(oldName), strings.TrimSpace(newName)
+	if oldName == "" || newName == "" {
+		return fmt.Errorf("comp: 分组名不能为空: %w", ErrInvalid)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	groups, err := c.readFavoriteGroups()
+	if err != nil {
+		return err
+	}
+	found := false
+	for i, g := range groups {
+		if g == oldName {
+			found = true
+			groups[i] = newName
+		} else if g == newName {
+			return fmt.Errorf("comp: 分组 %q 已存在: %w", newName, ErrInvalid)
+		}
+	}
+	if !found {
+		return fmt.Errorf("comp: 分组 %q 不存在: %w", oldName, ErrNotFound)
+	}
+	favs, err := c.readFavorites()
+	if err != nil {
+		return err
+	}
+	for i := range favs {
+		if favs[i].Group == oldName {
+			favs[i].Group = newName
+		}
+	}
+	if err := c.writeFavorites(favs); err != nil {
+		return err
+	}
+	return c.writeFavoriteGroups(groups)
+}
+
+// DeleteFavoriteGroup 删除分组，组内收藏移回默认分组。
+func (c *CacheStore) DeleteFavoriteGroup(ctx context.Context, name string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("comp: 默认分组不能删除: %w", ErrInvalid)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	groups, err := c.readFavoriteGroups()
+	if err != nil {
+		return err
+	}
+	kept := groups[:0]
+	found := false
+	for _, g := range groups {
+		if g == name {
+			found = true
+			continue
+		}
+		kept = append(kept, g)
+	}
+	if !found {
+		return fmt.Errorf("comp: 分组 %q 不存在: %w", name, ErrNotFound)
+	}
+	favs, err := c.readFavorites()
+	if err != nil {
+		return err
+	}
+	for i := range favs {
+		if favs[i].Group == name {
+			favs[i].Group = ""
+		}
+	}
+	if err := c.writeFavorites(favs); err != nil {
+		return err
+	}
+	return c.writeFavoriteGroups(kept)
 }
 
 // expired 报告缓存条目是否超过 TTL。

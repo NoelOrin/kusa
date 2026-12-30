@@ -18,6 +18,7 @@ import (
 	"github.com/NoelOrin/kusa/internal/mc/comp"
 	"github.com/NoelOrin/kusa/internal/mc/install"
 	"github.com/NoelOrin/kusa/internal/mc/instance"
+	"github.com/NoelOrin/kusa/internal/mc/java"
 	"github.com/NoelOrin/kusa/internal/mc/launch"
 	"github.com/NoelOrin/kusa/internal/mc/launch/analysis"
 	"github.com/NoelOrin/kusa/internal/mc/link"
@@ -84,7 +85,13 @@ func (a *App) wire(ctx context.Context) error {
 	a.Store = st
 
 	cfg := a.Config
+	client, cerr := a.networkClient(cfg)
+	if cerr != nil {
+		return fmt.Errorf("app: 构造 HTTP 客户端失败: %w", cerr)
+	}
+	a.netClient = client
 	d := net.New(cfg.MaxConcurrentDownloads)
+	d.Client = client
 	d.PreferMojang = cfg.PreferMojang
 	maxConns := cfg.MaxConnections
 	if maxConns <= 0 {
@@ -98,7 +105,7 @@ func (a *App) wire(ctx context.Context) error {
 		Fetcher:        fetcher,
 		CacheDir:       filepath.Join(a.CacheDir, "version"),
 		PreferMojang:   cfg.PreferMojang,
-		DownloadSource: cfg.DownloadSource,
+		DownloadSource: versionSourceFor(cfg),
 		Mirrors:        cfg.DownloadMirrors,
 	})
 	if err != nil {
@@ -115,11 +122,15 @@ func (a *App) wire(ctx context.Context) error {
 		downloader: d, bus: a.Bus, getConfig: a.configSnapshot,
 	}
 
+	apiClient := comp.NewAPIClient(0)
+	apiClient.HTTPClient = client
+	a.compAPI = apiClient
 	compClient, err := comp.New(comp.Options{
 		Config:     cfg,
 		Keys:       comp.NewSecretKeyProvider(a.SecretsDir, a.Platform),
 		Store:      comp.NewCacheStore(filepath.Join(a.CacheDir, "comp")),
 		Downloader: d,
+		API:        apiClient,
 	})
 	if err != nil {
 		return fmt.Errorf("app: 构造资源项目客户端失败: %w", err)
@@ -127,10 +138,15 @@ func (a *App) wire(ctx context.Context) error {
 	a.comp = compClient
 
 	authMeta := &accountStore{store: st}
+	msProvider := auth.NewMicrosoftProvider(cfg, a.Platform)
+	msProvider.Client = client
+	yggProvider := auth.NewYggdrasilProvider(auth.DefaultYggdrasilServer)
+	yggProvider.Client = client
+	java.SetHTTPClient(client)
 	a.auth = auth.NewManager(map[auth.Method]auth.Provider{
 		auth.MethodOffline:   auth.NewOfflineProvider(),
-		auth.MethodMicrosoft: auth.NewMicrosoftProvider(cfg, a.Platform),
-		auth.MethodYggdrasil: auth.NewYggdrasilProvider(auth.DefaultYggdrasilServer),
+		auth.MethodMicrosoft: msProvider,
+		auth.MethodYggdrasil: yggProvider,
 	}, auth.NewCredentialStore(a.SecretsDir, a.Platform), authMeta)
 
 	a.servers = &serverStore{store: st}
@@ -153,6 +169,7 @@ func (a *App) wire(ctx context.Context) error {
 
 	a.Commands = a.buildCommands()
 	a.UI.Commands = a.Commands
+	a.UI.Settings.ProxyHasPassword = a.proxyPassword() != ""
 	a.subscribeEvents()
 	a.refreshInstances(ctx)
 	a.refreshServers(ctx)
@@ -187,6 +204,7 @@ func (a *App) subscribeEvents() {
 			Instance: evt.SessionID,
 			Line:     evt.Line,
 			Seq:      uint64(evt.Seq),
+			Level:    string(evt.Level),
 		})
 	})
 	exit := a.Bus.Subscribe(event.TopicLaunchExit, func(payload any) {
@@ -205,7 +223,22 @@ func (a *App) subscribeEvents() {
 			errText = fmt.Sprintf("exit code %d", evt.ExitCode)
 		}
 		at := time.Now().Unix()
-		if evt.ExitCode != 0 || evt.State == launch.StateCrashed {
+		cause := evt.Cause
+		evidence := append([]string(nil), evt.Evidence...)
+		analysisEnabled := !a.configSnapshot().Launch.DisableCrashAnalysis
+		if a.instances != nil {
+			if inst, ierr := a.instances.Get(context.Background(), evt.SessionID); ierr == nil && inst.DisableCrashAnalysis != nil {
+				analysisEnabled = !*inst.DisableCrashAnalysis
+			}
+		}
+		if !analysisEnabled {
+			cause = analysis.CauseUnknown
+			evidence = nil
+			if errText == "" || errText == string(evt.Cause) {
+				errText = fmt.Sprintf("exit code %d", evt.ExitCode)
+			}
+		}
+		if analysisEnabled && (evt.ExitCode != 0 || evt.State == launch.StateCrashed) {
 			a.writeCrash(evt.SessionID, errText, evt.LogPath, at, evt.Cause, evt.Evidence)
 		}
 		a.Bus.Publish(event.TopicLaunchExit, event.LaunchExit{
@@ -213,8 +246,8 @@ func (a *App) subscribeEvents() {
 			Code:     evt.ExitCode,
 			Err:      errText,
 			At:       at,
-			Cause:    string(evt.Cause),
-			Evidence: append([]string(nil), evt.Evidence...),
+			Cause:    string(cause),
+			Evidence: evidence,
 			LogPath:  evt.LogPath,
 		})
 	})
@@ -326,9 +359,13 @@ func (a *App) recoverPendingInstalls() {
 			a.Log.Warn("发现未完成的安装检查点", "path", path)
 		}
 	}
-	if dirs, err := filepath.Glob(filepath.Join(a.InstancesDir, "*", install.BackupFolderName)); err == nil {
-		for _, dir := range dirs {
-			a.Log.Warn("发现未清理的安装备份", "path", dir)
+	if roots, err := a.instances.Roots(); err == nil {
+		for _, root := range roots {
+			if dirs, globErr := filepath.Glob(filepath.Join(root, "*", install.BackupFolderName)); globErr == nil {
+				for _, dir := range dirs {
+					a.Log.Warn("发现未清理的安装备份", "path", dir)
+				}
+			}
 		}
 	}
 }
@@ -339,11 +376,20 @@ func (a *App) refreshInstances(ctx context.Context) {
 		return
 	}
 	a.refreshSystemMemory(ctx)
-	insts, err := instance.Store{Root: a.InstancesDir}.List()
+	insts, err := a.instances.List(ctx)
 	if err != nil {
 		a.Log.Warn("读取实例列表失败", "err", err)
 	}
 	views := make([]ui.InstanceView, 0, len(insts))
+	dirs := make(map[string]string, len(insts))
+	for _, inst := range insts {
+		dir, dirErr := a.instances.Dir(inst.Name)
+		if dirErr != nil {
+			a.Log.Warn("定位实例目录失败", "instance", inst.Name, "err", dirErr)
+			continue
+		}
+		dirs[inst.Name] = dir
+	}
 	a.mu.Lock()
 	for _, inst := range insts {
 		group := ""
@@ -365,29 +411,61 @@ func (a *App) refreshInstances(ctx context.Context) {
 				fullscreen = ui.FullscreenOff
 			}
 		}
-		dir := filepath.Join(a.InstancesDir, inst.Name)
+		dir := dirs[inst.Name]
+		if dir == "" {
+			dir = filepath.Join(a.InstancesDir, inst.Name)
+		}
+		disableCrash := ui.FullscreenInherit
+		if inst.DisableCrashAnalysis != nil {
+			if *inst.DisableCrashAnalysis {
+				disableCrash = ui.FullscreenOn
+			} else {
+				disableCrash = ui.FullscreenOff
+			}
+		}
+		lockMemory := ui.FullscreenInherit
+		if inst.LockMemory != nil {
+			if *inst.LockMemory {
+				lockMemory = ui.FullscreenOn
+			} else {
+				lockMemory = ui.FullscreenOff
+			}
+		}
+		preWait := ui.FullscreenInherit
+		if inst.PreLaunchWait != nil {
+			if *inst.PreLaunchWait {
+				preWait = ui.FullscreenOn
+			} else {
+				preWait = ui.FullscreenOff
+			}
+		}
 		layout := instance.LayoutFor(dir, inst)
 		views = append(views, ui.InstanceView{
-			Name:           inst.Name,
-			VersionID:      inst.VersionID,
-			Group:          group,
-			Running:        running,
-			Dir:            dir,
-			ModsDir:        layout.ModsDir,
-			SavesDir:       layout.SavesDir,
-			Isolated:       inst.Isolated,
-			MemoryMode:     inst.EffectiveMemoryMode(),
-			MemoryMB:       inst.MemoryMB,
-			ModCount:       memory.CountEnabledMods(layout.ModsDir),
-			ModKind:        string(modKindForVersion(inst.VersionID)),
-			JavaPath:       inst.JavaPath,
-			GPUPreference:  string(inst.GPUPreference),
-			ExtraJVM:       strings.Join(inst.ExtraJVM, " "),
-			ExtraGame:      strings.Join(inst.ExtraGame, " "),
-			WindowWidth:    inst.WindowWidth,
-			WindowHeight:   inst.WindowHeight,
-			Fullscreen:     fullscreen,
-			AutoJoinServer: inst.AutoJoinServer,
+			Name:            inst.Name,
+			VersionID:       inst.VersionID,
+			GameVersion:     a.localGameVersion(inst.VersionID),
+			Group:           group,
+			Running:         running,
+			Dir:             dir,
+			ModsDir:         layout.ModsDir,
+			SavesDir:        layout.SavesDir,
+			Isolated:        inst.Isolated,
+			MemoryMode:      inst.EffectiveMemoryMode(),
+			MemoryMB:        inst.MemoryMB,
+			ModCount:        memory.CountEnabledMods(layout.ModsDir),
+			ModKind:         string(modKindForVersion(inst.VersionID)),
+			JavaPath:        inst.JavaPath,
+			GPUPreference:   string(inst.GPUPreference),
+			ExtraJVM:        strings.Join(inst.ExtraJVM, " "),
+			ExtraGame:       strings.Join(inst.ExtraGame, " "),
+			WindowWidth:     inst.WindowWidth,
+			WindowHeight:    inst.WindowHeight,
+			Fullscreen:      fullscreen,
+			AutoJoinServer:  inst.AutoJoinServer,
+			MemoryInitialMB: inst.MemoryInitialMB, LockMemory: lockMemory, CustomInfo: inst.CustomInfo,
+			PreLaunchCommand: inst.PreLaunchCommand, PreLaunchWait: preWait,
+			ProcessPriority: inst.ProcessPriority, IPStack: inst.IPStack, WindowTitle: inst.WindowTitle,
+			DisableCrashAnalysis: disableCrash,
 		})
 	}
 	a.mu.Unlock()

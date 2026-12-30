@@ -29,26 +29,26 @@ func (m *Manager) Copy(ctx context.Context, from, to string) (Instance, error) {
 	if from == to {
 		return Instance{}, fmt.Errorf("instance: %w: 目标实例名与来源相同 %q", ErrDuplicate, to)
 	}
-	srcDir := filepath.Join(m.InstancesRoot, from)
-	dstDir := filepath.Join(m.InstancesRoot, to)
-	if info, err := os.Stat(srcDir); err != nil {
-		if os.IsNotExist(err) {
-			return Instance{}, fmt.Errorf("instance: %w: %q", ErrNotFound, from)
-		}
-		return Instance{}, fmt.Errorf("instance: 检查 %s 失败: %w", srcDir, err)
-	} else if !info.IsDir() {
-		return Instance{}, fmt.Errorf("instance: %w: %q 不是目录", ErrNotFound, from)
+	srcDir, err := m.Dir(from)
+	if err != nil {
+		return Instance{}, err
 	}
-	if _, err := os.Stat(dstDir); err == nil {
+	duplicated, err := m.hasDuplicatedName(to, "")
+	if err != nil {
+		return Instance{}, err
+	}
+	if duplicated {
 		return Instance{}, fmt.Errorf("instance: %w: %q", ErrDuplicate, to)
-	} else if !os.IsNotExist(err) {
-		return Instance{}, fmt.Errorf("instance: 检查 %s 失败: %w", dstDir, err)
+	}
+	dstDir := filepath.Join(m.defaultRoot(), to)
+	if err := os.MkdirAll(m.defaultRoot(), 0o755); err != nil {
+		return Instance{}, fmt.Errorf("instance: 创建实例根目录失败: %w", err)
 	}
 	inst, err := m.Get(ctx, from)
 	if err != nil {
 		return Instance{}, err
 	}
-	staging, err := os.MkdirTemp(m.InstancesRoot, ".copy-*")
+	staging, err := os.MkdirTemp(m.defaultRoot(), ".copy-*")
 	if err != nil {
 		return Instance{}, fmt.Errorf("instance: 创建复制临时目录失败: %w", err)
 	}
@@ -84,10 +84,10 @@ func (m *Manager) ImportArchive(ctx context.Context, archivePath string) (Instan
 	if strings.TrimSpace(archivePath) == "" {
 		return Instance{}, fmt.Errorf("instance: 实例压缩包路径不能为空")
 	}
-	if err := os.MkdirAll(m.InstancesRoot, 0o755); err != nil {
+	if err := os.MkdirAll(m.defaultRoot(), 0o755); err != nil {
 		return Instance{}, fmt.Errorf("instance: 创建实例根目录失败: %w", err)
 	}
-	staging, err := os.MkdirTemp(m.InstancesRoot, ".import-*")
+	staging, err := os.MkdirTemp(m.defaultRoot(), ".import-*")
 	if err != nil {
 		return Instance{}, fmt.Errorf("instance: 创建导入临时目录失败: %w", err)
 	}
@@ -146,12 +146,14 @@ func (m *Manager) ImportArchive(ctx context.Context, archivePath string) (Instan
 	if err := inst.Validate(); err != nil {
 		return Instance{}, err
 	}
-	target := filepath.Join(m.InstancesRoot, inst.Name)
-	if _, err := os.Stat(target); err == nil {
-		return Instance{}, fmt.Errorf("instance: %w: %q", ErrDuplicate, inst.Name)
-	} else if !os.IsNotExist(err) {
-		return Instance{}, fmt.Errorf("instance: 检查 %s 失败: %w", target, err)
+	duplicated, err := m.hasDuplicatedName(inst.Name, "")
+	if err != nil {
+		return Instance{}, err
 	}
+	if duplicated {
+		return Instance{}, fmt.Errorf("instance: %w: %q", ErrDuplicate, inst.Name)
+	}
+	target := filepath.Join(m.defaultRoot(), inst.Name)
 	now := time.Now()
 	inst.CreatedAt = now
 	inst.UpdatedAt = now

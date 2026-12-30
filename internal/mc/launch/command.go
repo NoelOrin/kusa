@@ -26,6 +26,12 @@ type Options struct {
 	Vars Vars
 	// MemoryMB 是最大堆大小；0 表示不加 -Xmx。
 	MemoryMB int
+	// MemoryInitialMB 是初始堆大小（-Xms）；0 表示不指定。
+	MemoryInitialMB int
+	// LockMemory 表示锁定内存分配（-Xms 等于 -Xmx）。
+	LockMemory bool
+	// IPStack 是 IP 协议偏好：default/ipv4/ipv6。
+	IPStack string
 	// ExtraJVM 是追加在清单参数之后的 JVM 参数。
 	ExtraJVM []string
 	// ExtraGame 是追加在清单参数之后的游戏参数。
@@ -90,7 +96,20 @@ func Build(opts Options) (Command, error) {
 
 	args := make([]string, 0, 32)
 	if opts.MemoryMB > 0 {
+		initial := opts.MemoryInitialMB
+		if opts.LockMemory || initial > opts.MemoryMB {
+			initial = opts.MemoryMB
+		}
+		if initial > 0 {
+			args = append(args, fmt.Sprintf("-Xms%dM", initial))
+		}
 		args = append(args, fmt.Sprintf("-Xmx%dM", opts.MemoryMB))
+	}
+	switch opts.IPStack {
+	case "ipv4":
+		args = append(args, "-Djava.net.preferIPv4Stack=true")
+	case "ipv6":
+		args = append(args, "-Djava.net.preferIPv6Addresses=true")
 	}
 	// 1.13 之前没有 arguments 字段，整段为 nil。
 	if opts.Manifest.Arguments != nil {

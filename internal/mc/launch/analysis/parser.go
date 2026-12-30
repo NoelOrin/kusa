@@ -14,6 +14,10 @@ type Level string
 const (
 	// LevelInfo 表示普通信息（含 DEBUG/TRACE）。
 	LevelInfo Level = "INFO"
+	// LevelDebug 表示调试信息。
+	LevelDebug Level = "DEBUG"
+	// LevelTrace 表示追踪信息。
+	LevelTrace Level = "TRACE"
 	// LevelWarn 表示警告。
 	LevelWarn Level = "WARN"
 	// LevelError 表示错误。
@@ -84,6 +88,10 @@ func (p *Parser) parseHeader(raw string, m []string) Line {
 	p.nextSeq++
 	level := LevelInfo
 	switch m[2] {
+	case "TRACE":
+		level = LevelTrace
+	case "DEBUG":
+		level = LevelDebug
 	case "WARN":
 		level = LevelWarn
 	case "ERROR":

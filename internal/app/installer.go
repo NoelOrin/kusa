@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,93 +31,234 @@ type versionInstaller struct {
 	getConfig  func() config.Launcher
 }
 
+// versionInstallSpec 是一次安装选择的加载器组合。
+//
+// Main 是主加载器（Forge/NeoForge/Fabric/LegacyFabric/LabyMod）；
+// OptiFine 与 LiteLoader 是可叠加的附加加载器，主加载器可以为空。
+type versionInstallSpec struct {
+	VersionID         string
+	Main              loader.Kind
+	MainVersion       string
+	UseOptiFine       bool
+	OptiFineVersion   string
+	UseLiteLoader     bool
+	LiteLoaderVersion string
+}
+
+// resolvedLoader 是一个已解析的加载器 Profile 与其原始子清单。
+type resolvedLoader struct {
+	profile loader.Profile
+	kind    loader.Kind
+	child   version.Manifest
+}
+
+// loaderSpec 返回需要解析的加载器列表。
+func (s versionInstallSpec) loaderSpecs() []loader.Spec {
+	var out []loader.Spec
+	if s.Main != "" && s.Main != loader.Vanilla {
+		out = append(out, loader.Spec{Kind: s.Main, GameVersion: s.VersionID, LoaderVersion: s.MainVersion})
+	}
+	if s.UseOptiFine {
+		out = append(out, loader.Spec{Kind: loader.OptiFine, GameVersion: s.VersionID, LoaderVersion: s.OptiFineVersion})
+	}
+	if s.UseLiteLoader {
+		out = append(out, loader.Spec{Kind: loader.LiteLoader, GameVersion: s.VersionID, LoaderVersion: s.LiteLoaderVersion})
+	}
+	return out
+}
+
 // InstallVersion 安装原版版本与可选加载器，并发布 install.progress。
 //
-// versionID 是 Minecraft 纯版本号；loaderID 为空或 vanilla 表示原版。
+// 单一加载器入口供整合包导入复用；界面安装使用 InstallSelected 获取最终版本 id。
 func (in *versionInstaller) InstallVersion(ctx context.Context, versionID, loaderID, loaderVersion string, onProgress func(install.Progress)) error {
-	if strings.TrimSpace(versionID) == "" {
-		return fmt.Errorf("app: 安装版本缺少版本 id")
+	spec := versionInstallSpec{VersionID: versionID}
+	kind := loader.Kind(strings.TrimSpace(loaderID))
+	switch kind {
+	case "", loader.Vanilla:
+	case loader.OptiFine:
+		spec.UseOptiFine, spec.OptiFineVersion = true, loaderVersion
+	case loader.LiteLoader:
+		spec.UseLiteLoader, spec.LiteLoaderVersion = true, loaderVersion
+	default:
+		spec.Main, spec.MainVersion = kind, loaderVersion
 	}
+	_, err := in.InstallSelected(ctx, spec, onProgress)
+	return err
+}
+
+// InstallSelected 按加载器组合安装版本，返回落盘后的最终版本 id。
+//
+// 失败或取消时回滚本次安装创建或覆盖的版本核心文件；共享库与资源保留复用。
+func (in *versionInstaller) InstallSelected(ctx context.Context, spec versionInstallSpec, onProgress func(install.Progress)) (finalID string, err error) {
+	versionID := strings.TrimSpace(spec.VersionID)
+	if versionID == "" {
+		return "", fmt.Errorf("app: 安装版本缺少版本 id")
+	}
+	spec.VersionID = versionID
 	cfg := in.getConfig()
 	vanilla, err := in.catalog.Resolve(ctx, versionID)
 	if err != nil {
-		return fmt.Errorf("app: 解析版本 %s 失败: %w", versionID, err)
+		return "", fmt.Errorf("app: 解析版本 %s 失败: %w", versionID, err)
 	}
 
-	finalID := versionID
-	merged := vanilla
-	kind := loader.Kind(strings.TrimSpace(loaderID))
-	if kind != "" && kind != loader.Vanilla {
-		spec := loader.Spec{Kind: kind, GameVersion: versionID, LoaderVersion: loaderVersion}
-		if err := spec.Validate(); err != nil {
-			return fmt.Errorf("app: %w", err)
+	loaderSpecs := spec.loaderSpecs()
+	resolved := make([]resolvedLoader, 0, len(loaderSpecs))
+	intermediateDirs := make([]string, 0, len(loaderSpecs))
+	for _, ls := range loaderSpecs {
+		if err := ls.Validate(); err != nil {
+			return "", fmt.Errorf("app: %w", err)
 		}
-		profile, err := in.loaders.Resolve(ctx, spec, loader.ResolveOptions{
+		profile, resolveErr := in.loaders.Resolve(ctx, ls, loader.ResolveOptions{
 			GameDir:  in.root,
 			JavaPath: cfg.JavaPath,
 			CacheDir: filepath.Join(in.cacheDir, "loaders"),
 		})
-		if err != nil {
-			return fmt.Errorf("app: 解析加载器 %s 失败: %w", kind, err)
+		if resolveErr != nil {
+			return "", fmt.Errorf("app: 解析加载器 %s 失败: %w", ls.Kind, resolveErr)
 		}
-		finalID = profile.VersionID
-		// 安装器步骤（如 Forge）需要原版清单已在 game/versions 下落盘。
-		if err := writeVersionManifest(in.root, versionID, vanilla); err != nil {
-			return err
+		if strings.TrimSpace(profile.VersionID) == "" {
+			return "", fmt.Errorf("app: 加载器 %s 未返回版本 id", ls.Kind)
 		}
-		for _, art := range profile.Artifacts {
-			task := net.Task{URL: art.URL, Mirrors: art.Mirrors, Dest: art.Dest, SHA1: art.SHA1, Size: art.Size}
-			if err := in.downloader.Download(ctx, task); err != nil {
-				return fmt.Errorf("app: 下载加载器安装器失败: %w", err)
+		resolved = append(resolved, resolvedLoader{profile: profile, kind: ls.Kind})
+	}
+
+	finalID = versionID
+	if len(resolved) == 1 {
+		finalID = resolved[0].profile.VersionID
+	} else if len(resolved) > 1 {
+		finalID = combinedVersionID(versionID, resolved)
+	}
+
+	versionDir := filepath.Join(in.root, "versions", finalID)
+	recovery, err := install.Begin(versionDir, finalID)
+	if err != nil {
+		return "", err
+	}
+	var vanillaDir string
+	rollback := func(cause error) (string, error) {
+		if recovery != nil {
+			if rollbackErr := recovery.Rollback(); rollbackErr != nil {
+				cause = errors.Join(cause, fmt.Errorf("app: 回滚安装失败: %w", rollbackErr))
 			}
+			recovery = nil
 		}
-		if len(profile.Steps) > 0 {
-			javaPath, err := in.chosenJava(ctx, cfg, vanilla)
-			if err != nil {
-				return err
-			}
-			for _, step := range profile.Steps {
-				if _, err := loader.RunInstaller(ctx, step, javaPath); err != nil {
-					return fmt.Errorf("app: 运行加载器安装器失败: %w", err)
+		if vanillaDir != "" {
+			_ = os.RemoveAll(vanillaDir)
+			vanillaDir = ""
+		}
+		for _, dir := range intermediateDirs {
+			_ = os.RemoveAll(dir)
+		}
+		return "", cause
+	}
+
+	if len(resolved) > 0 {
+		// 安装器步骤（如 Forge）需要原版清单已在 versions 下落盘。
+		vanillaDirPath := filepath.Join(in.root, "versions", versionID)
+		if _, statErr := os.Stat(vanillaDirPath); os.IsNotExist(statErr) {
+			vanillaDir = vanillaDirPath
+		}
+		if writeErr := writeVersionManifest(in.root, versionID, vanilla); writeErr != nil {
+			return rollback(writeErr)
+		}
+		for _, rl := range resolved {
+			for _, art := range rl.profile.Artifacts {
+				task := net.Task{URL: art.URL, Mirrors: art.Mirrors, Dest: art.Dest, SHA1: art.SHA1, Size: art.Size}
+				if dlErr := in.downloader.Download(ctx, task); dlErr != nil {
+					return rollback(fmt.Errorf("app: 下载加载器安装器失败: %w", dlErr))
 				}
 			}
-			nested, err := in.catalog.Resolve(ctx, finalID)
-			if err != nil {
-				return fmt.Errorf("app: 读取加载器生成的清单失败: %w", err)
-			}
-			merged = nested
-		} else {
-			if len(profile.ManifestJSON) == 0 {
-				return fmt.Errorf("app: 加载器 %s 未返回版本清单", kind)
-			}
-			var child version.Manifest
-			if err := json.Unmarshal(profile.ManifestJSON, &child); err != nil {
-				return fmt.Errorf("app: 解析加载器清单失败: %w", err)
-			}
-			merged = version.Merge(vanilla, child)
 		}
+		// 记录安装器步骤会创建的中间版本目录，非最终版本目录在读取清单后清理。
+		createdStepDirs := map[string]bool{}
+		for i := range resolved {
+			rl := &resolved[i]
+			if len(rl.profile.Steps) > 0 {
+				javaPath, javaErr := in.chosenJava(ctx, cfg, vanilla)
+				if javaErr != nil {
+					return rollback(javaErr)
+				}
+				for stepIdx := range rl.profile.Steps {
+					step := &rl.profile.Steps[stepIdx]
+					stepDir := filepath.Dir(step.ExpectManifest)
+					if stepDir != versionDir && !createdStepDirs[stepDir] {
+						if _, statErr := os.Stat(stepDir); os.IsNotExist(statErr) {
+							createdStepDirs[stepDir] = true
+							intermediateDirs = append(intermediateDirs, stepDir)
+						}
+					}
+					data, runErr := loader.RunInstaller(ctx, rl.profile.Steps[stepIdx], javaPath)
+					if runErr != nil {
+						return rollback(fmt.Errorf("app: 运行加载器安装器失败: %w", runErr))
+					}
+					var child version.Manifest
+					if jsonErr := json.Unmarshal(data, &child); jsonErr != nil {
+						return rollback(fmt.Errorf("app: 解析加载器清单 %s 失败: %w", rl.kind, jsonErr))
+					}
+					rl.child = child
+				}
+			} else {
+				if len(rl.profile.ManifestJSON) == 0 {
+					return rollback(fmt.Errorf("app: 加载器 %s 未返回版本清单", rl.kind))
+				}
+				var child version.Manifest
+				if jsonErr := json.Unmarshal(rl.profile.ManifestJSON, &child); jsonErr != nil {
+					return rollback(fmt.Errorf("app: 解析加载器清单 %s 失败: %w", rl.kind, jsonErr))
+				}
+				rl.child = child
+			}
+		}
+		// 中间占位清单已读入内存，非最终版本目录清理掉，避免残留。
+		for _, dir := range intermediateDirs {
+			_ = os.RemoveAll(dir)
+		}
+		intermediateDirs = nil
+	}
+
+	merged := vanilla
+	for _, rl := range orderLoaderManifests(resolved) {
+		if rl.kind == loader.LiteLoader || rl.kind == loader.OptiFine {
+			// 子清单只包含叠加内容；inheritsFrom 由最终合并清单移除。
+			rl.child.ID = ""
+		}
+		merged = version.Merge(merged, rl.child)
+	}
+	if len(resolved) > 0 {
 		merged.ID = finalID
 		merged.InheritsFrom = ""
 	}
 	// 合并清单不再保留继承链，显式记录原始 Minecraft 版本供启动时选择参数。
 	merged.GameVersion = versionID
 
-	if err := writeVersionManifest(in.root, finalID, merged); err != nil {
-		return err
+	manifestPath := filepath.Join(versionDir, finalID+".json")
+	if _, statErr := os.Stat(manifestPath); os.IsNotExist(statErr) {
+		recovery.RegisterCreated(manifestPath)
+	}
+	if writeErr := writeVersionManifest(in.root, finalID, merged); writeErr != nil {
+		return rollback(writeErr)
 	}
 
 	env := install.CurrentEnvironment()
 	buildOpts := install.BuildOptions{PreferMojang: cfg.PreferMojang, Mirrors: cfg.DownloadMirrors}
 	if merged.AssetIndex != nil && merged.AssetIndex.ID != "" {
-		index, err := in.catalog.AssetIndex(ctx, merged)
-		if err != nil {
-			return fmt.Errorf("app: 获取资源索引失败: %w", err)
+		index, indexErr := in.catalog.AssetIndex(ctx, merged)
+		if indexErr != nil {
+			return rollback(fmt.Errorf("app: 获取资源索引失败: %w", indexErr))
 		}
 		buildOpts.AssetIndex = index
 	}
-	plan, err := install.BuildWithOptions(merged, install.Layout{Root: in.root, VersionID: finalID}, env, buildOpts)
-	if err != nil {
-		return fmt.Errorf("app: 规划版本 %s 安装失败: %w", finalID, err)
+	layout := install.Layout{Root: in.root, VersionID: finalID}
+	plan, planErr := install.BuildWithOptions(merged, layout, env, buildOpts)
+	if planErr != nil {
+		return rollback(fmt.Errorf("app: 规划版本 %s 安装失败: %w", finalID, planErr))
+	}
+	jarPath := filepath.Join(versionDir, finalID+".jar")
+	if _, statErr := os.Stat(jarPath); os.IsNotExist(statErr) {
+		recovery.RegisterCreated(jarPath)
+	}
+	nativesDir := filepath.Join(versionDir, "natives")
+	if _, statErr := os.Stat(nativesDir); os.IsNotExist(statErr) {
+		recovery.RegisterCreated(nativesDir)
 	}
 
 	var mu sync.Mutex
@@ -135,10 +277,75 @@ func (in *versionInstaller) InstallVersion(ctx context.Context, versionID, loade
 			onProgress(p)
 		}
 	}
-	if err := install.Execute(ctx, plan, in.downloader, report); err != nil {
-		return fmt.Errorf("app: 安装版本 %s 失败: %w", finalID, err)
+	if execErr := install.Execute(ctx, plan, in.downloader, report); execErr != nil {
+		return rollback(fmt.Errorf("app: 安装版本 %s 失败: %w", finalID, execErr))
 	}
-	return nil
+	if commitErr := recovery.Commit(); commitErr != nil {
+		// 安装已成功，仅备份清理失败：不回滚已安装内容。
+		recovery = nil
+		return finalID, fmt.Errorf("app: 清理安装备份失败: %w", commitErr)
+	}
+	recovery = nil
+	return finalID, nil
+}
+
+// orderLoaderManifests 按 PCL CE InstanceJsonMerge 的顺序返回参与合并的加载器。
+func orderLoaderManifests(resolved []resolvedLoader) []resolvedLoader {
+	order := []loader.Kind{
+		loader.OptiFine, loader.Forge, loader.NeoForge, loader.Kind("cleanroom"),
+		loader.LiteLoader, loader.Fabric, loader.LegacyFabric, loader.LabyMod,
+	}
+	out := make([]resolvedLoader, 0, len(resolved))
+	for _, kind := range order {
+		for _, rl := range resolved {
+			if rl.kind == kind {
+				out = append(out, rl)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// combinedVersionID 为多加载器组合生成稳定版本 id：原版版本号加各加载器后缀，
+// 命名顺序与 PCL CE InstanceDefaultNameGenerator.GetSuffix 一致。
+func combinedVersionID(gameVersion string, resolved []resolvedLoader) string {
+	byKind := make(map[loader.Kind]loader.Profile, len(resolved))
+	for _, rl := range resolved {
+		byKind[rl.kind] = rl.profile
+	}
+	var b strings.Builder
+	b.WriteString(gameVersion)
+	appendPart := func(kind loader.Kind, format string) {
+		p, ok := byKind[kind]
+		if !ok {
+			return
+		}
+		b.WriteString(fmt.Sprintf(format, safeVersionPart(p.LoaderVersion)))
+	}
+	appendPart(loader.Fabric, "-Fabric_%s")
+	appendPart(loader.LegacyFabric, "-LegacyFabric_%s")
+	appendPart(loader.LabyMod, "-LabyMod_%s")
+	appendPart(loader.Forge, "-Forge_%s")
+	appendPart(loader.NeoForge, "-NeoForge_%s")
+	if _, ok := byKind[loader.LiteLoader]; ok {
+		b.WriteString("-LiteLoader")
+	}
+	if p, ok := byKind[loader.OptiFine]; ok {
+		display := strings.TrimPrefix(p.LoaderVersion, gameVersion+"-OptiFine_")
+		display = strings.TrimPrefix(display, "OptiFine_")
+		b.WriteString("-OptiFine_" + safeVersionPart(display))
+	}
+	return b.String()
+}
+
+// safeVersionPart 把版本号中的空白替换为下划线，保证可作目录名。
+func safeVersionPart(raw string) string {
+	raw = strings.TrimSpace(strings.SplitN(raw, "+", 2)[0])
+	raw = strings.ReplaceAll(raw, " ", "_")
+	raw = strings.ReplaceAll(raw, "/", "_")
+	raw = strings.ReplaceAll(raw, "\\", "_")
+	return raw
 }
 
 // chosenJava 为安装器步骤选择满足清单要求的 Java。

@@ -15,12 +15,34 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/NoelOrin/kusa/internal/platform"
 )
 
 // adoptiumAPIBase 是 Adoptium（Temurin）发行版 API 根地址，测试可替换。
 var adoptiumAPIBase = "https://api.adoptium.net/v3"
+
+var (
+	httpClientMu       sync.RWMutex
+	httpClientOverride *http.Client
+)
+
+// SetHTTPClient 设置 Java 下载使用的 HTTP 客户端；nil 恢复默认客户端。
+func SetHTTPClient(c *http.Client) {
+	httpClientMu.Lock()
+	defer httpClientMu.Unlock()
+	httpClientOverride = c
+}
+
+func downloadHTTPClient() *http.Client {
+	httpClientMu.RLock()
+	defer httpClientMu.RUnlock()
+	if httpClientOverride != nil {
+		return httpClientOverride
+	}
+	return http.DefaultClient
+}
 
 // DownloadSpec 描述要下载的 Java 发行版。
 type DownloadSpec struct {
@@ -140,7 +162,7 @@ func ResolveDownload(ctx context.Context, spec DownloadSpec) (DownloadPlan, erro
 	if err != nil {
 		return DownloadPlan{}, fmt.Errorf("java: %w: 构造发行版请求失败: %w", ErrDownloadFailed, err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := downloadHTTPClient().Do(req)
 	if err != nil {
 		return DownloadPlan{}, fmt.Errorf("java: %w: 查询发行版失败: %w", ErrDownloadFailed, err)
 	}

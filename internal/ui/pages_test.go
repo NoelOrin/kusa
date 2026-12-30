@@ -30,6 +30,10 @@ func testState(page Page) *State {
 	s.Settings = SettingsView{
 		Language: i18n.LangChinese, ThemeName: "default", DownloadSource: "official", JavaPath: "/usr/bin/java",
 		PreferMojang: true, MaxConcurrentDownloads: 4, MaxConnections: 16, SpeedLimitKBps: 2048,
+		AutoSelectInstance: true, AutoInstallDeps: true, ModManageStyle: "filename",
+		HomepagePreset: "standard", HomepageShowContinue: true, HomepageShowRecent: true,
+		HomepageShowAnnouncement: true, HomepageShowUpdate: true, HomepageShowTips: true, HomepageShowLogs: true,
+		ShowTrivia: true, ProcessPriority: "normal", IPStack: "default", LauncherVisibility: "keep",
 	}
 	s.SettingsDraft = draftFromSettings(s.Settings)
 	s.settingsSeen = s.Settings
@@ -190,8 +194,8 @@ func TestCreateInstanceCommandClearsDraft(t *testing.T) {
 func TestDownloadCommandsUseDraft(t *testing.T) {
 	s := testState(PageDownloadInstall)
 	var installArgs [3]string
-	s.Commands.InstallVersion = func(ctx context.Context, v, l, lv string) error {
-		installArgs = [3]string{v, l, lv}
+	s.Commands.InstallVersion = func(ctx context.Context, req InstallRequest) error {
+		installArgs = [3]string{req.VersionID, req.LoaderID, req.LoaderVersion}
 		return nil
 	}
 	s.installVersion()
@@ -203,6 +207,7 @@ func TestDownloadCommandsUseDraft(t *testing.T) {
 	s.Page = PageDownloadMod
 	s.CompFilesProject = "sodium"
 	s.CompFilesSource = "modrinth"
+	s.Download.ModpackPath = "/tmp/pack.mrpack"
 	var compArgs []string
 	s.Commands.InstallComp = func(ctx context.Context, source, projectType, projectID, fileID, instance, gameVersion, loader string) error {
 		compArgs = []string{source, projectType, projectID, fileID, instance, gameVersion, loader}
@@ -229,15 +234,15 @@ func TestDownloadCommandsUseDraft(t *testing.T) {
 func TestDownloadFixedLoaderPage(t *testing.T) {
 	s := testState(PageDownloadFabric)
 	var loader string
-	s.Commands.InstallVersion = func(ctx context.Context, v, l, lv string) error {
-		loader = l
+	s.Commands.InstallVersion = func(ctx context.Context, req InstallRequest) error {
+		loader = req.LoaderID
 		return nil
 	}
-	s.Download.LoaderID = "wrong"
+	s.Download.LoaderID = "fabric"
 	s.installVersion()
 	waitUI(t, s, func() bool { return loader != "" })
 	if loader != "fabric" {
-		t.Fatalf("Fabric 页面应固定加载器，传入 %q", loader)
+		t.Fatalf("安装向导应传递所选加载器，传入 %q", loader)
 	}
 }
 
@@ -382,10 +387,15 @@ func TestLogFilter(t *testing.T) {
 }
 
 func TestCrashTimeFormat(t *testing.T) {
-	got := formatCrashTime(1700000000)
+	s := NewState(i18n.LangChinese)
+	got := s.formatDateTime(time.Unix(1700000000, 0))
 	want := time.Unix(1700000000, 0).Format("2006-01-02 15:04:05")
 	if got != want {
-		t.Fatalf("formatCrashTime = %q, want %q", got, want)
+		t.Fatalf("formatDateTime = %q, want %q", got, want)
+	}
+	s.Region = "en-US"
+	if got := s.formatDateTime(time.Unix(1700000000, 0)); got != time.Unix(1700000000, 0).Format("Jan 2, 2006 15:04:05") {
+		t.Fatalf("en-US formatDateTime = %q", got)
 	}
 }
 

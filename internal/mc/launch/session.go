@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +53,7 @@ type Session struct {
 
 	// 以下字段只在进程输出回调串行执行期间访问，Wait 在输出结束后读取。
 	parser *analysis.Parser
+	watch  *StageDetector
 	seq    int
 	lines  []analysis.Line
 	token  string
@@ -66,6 +69,7 @@ func NewSession(opts Options, bus *event.Bus) *Session {
 		bus:    bus,
 		state:  StateIdle,
 		parser: &analysis.Parser{},
+		watch:  &StageDetector{},
 	}
 }
 
@@ -188,6 +192,7 @@ func (s *Session) Start(ctx context.Context) error {
 	if started != nil {
 		close(started)
 	}
+	s.publishStage(StageStarting)
 	return nil
 }
 
@@ -197,9 +202,20 @@ func (s *Session) onLine(raw string) {
 	if s.logFile != nil {
 		_, _ = s.logFile.WriteString(scrubbed + "\n")
 	}
+	if stage := s.watch.Feed(scrubbed); stage != "" {
+		s.publishStage(stage)
+	}
 	for _, ln := range s.parser.Feed(scrubbed) {
 		s.emit(ln)
 	}
+}
+
+// publishStage 发布日志监控阶段推进快照。
+func (s *Session) publishStage(stage string) {
+	if s.bus == nil || stage == "" {
+		return
+	}
+	s.bus.Publish(event.TopicLaunchStage, event.LaunchStage{Instance: s.opts.SessionID, Stage: stage})
 }
 
 func (s *Session) emit(ln analysis.Line) {
@@ -342,6 +358,95 @@ func (s *Session) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.state
+}
+
+// SessionInfo 是会话的只读摘要。
+type SessionInfo struct {
+	// PID 是游戏进程 PID；尚未启动为 0。
+	PID int
+	// State 是会话状态。
+	State State
+	// StartedAt 是进程启动时间。
+	StartedAt time.Time
+}
+
+// Info 返回会话摘要。
+func (s *Session) Info() SessionInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	caught := SessionInfo{State: s.state, StartedAt: s.startTime}
+	if s.proc != nil {
+		caught.PID = s.proc.PID()
+	}
+	return caught
+}
+
+// Kill 强制结束游戏进程并取消会话上下文；Wait 仍会完成收尾并发布 launch.exit。
+func (s *Session) Kill() error {
+	s.mu.Lock()
+	state := s.state
+	proc := s.proc
+	cancel := s.cancel
+	s.mu.Unlock()
+	if state != StateStarting && state != StateRunning {
+		return nil
+	}
+	var err error
+	if proc != nil {
+		err = proc.Kill()
+	}
+	if cancel != nil {
+		cancel()
+	}
+	return err
+}
+
+// stackCommand 构造导出运行栈的命令：优先同 Java 目录下的 jstack，其次 jcmd Thread.print。
+func stackCommand(javaPath string, pid int, goos string) (string, []string, error) {
+	javaDir := filepath.Dir(javaPath)
+	exe := ""
+	if goos == "windows" {
+		exe = ".exe"
+	}
+	jstack := filepath.Join(javaDir, "jstack"+exe)
+	if _, err := os.Stat(jstack); err == nil {
+		return jstack, []string{"-l", strconv.Itoa(pid)}, nil
+	}
+	jcmd := filepath.Join(javaDir, "jcmd"+exe)
+	if _, err := os.Stat(jcmd); err == nil {
+		return jcmd, []string{strconv.Itoa(pid), "Thread.print"}, nil
+	}
+	if path, err := exec.LookPath("jstack" + exe); err == nil {
+		return path, []string{"-l", strconv.Itoa(pid)}, nil
+	}
+	if path, err := exec.LookPath("jcmd" + exe); err == nil {
+		return path, []string{strconv.Itoa(pid), "Thread.print"}, nil
+	}
+	return "", nil, fmt.Errorf("launch: 未找到 jstack/jcmd（Java 目录：%s）", javaDir)
+}
+
+// DumpStack 导出运行中游戏进程的 Java 线程栈快照。
+func (s *Session) DumpStack(ctx context.Context) (string, error) {
+	s.mu.Lock()
+	state := s.state
+	proc := s.proc
+	javaPath := s.opts.JavaPath
+	s.mu.Unlock()
+	if (state != StateStarting && state != StateRunning) || proc == nil || proc.PID() <= 0 {
+		return "", fmt.Errorf("launch: 游戏进程未在运行，无法导出运行栈")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("launch: 导出运行栈已取消: %w", err)
+	}
+	tool, args, err := stackCommand(javaPath, proc.PID(), runtime.GOOS)
+	if err != nil {
+		return "", err
+	}
+	out, err := exec.CommandContext(ctx, tool, args...).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("launch: 导出运行栈失败: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return string(out), nil
 }
 
 func sessionFileName(id string) string {

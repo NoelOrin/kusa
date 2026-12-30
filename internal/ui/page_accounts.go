@@ -3,6 +3,7 @@ package ui
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
+	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -21,7 +22,7 @@ func (s *State) viewAccounts(c *ui.Context) {
 		}
 		for _, acc := range s.Accounts {
 			acc := acc
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+			row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 				uiAvatar(c, acc.Username, 32)
 				ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
@@ -44,6 +45,24 @@ func (s *State) viewAccounts(c *ui.Context) {
 				}
 				out := uiButtonSecondary(c, s.tr(i18n.AccountLogout))
 				if out.Clicked() {
+					s.logoutAccount(acc.ID)
+				}
+			})
+			items := []overlay.MenuItem{}
+			if acc.ID != s.ActiveAccountID {
+				items = append(items, overlay.MenuItem{Key: "use", Label: s.tr(i18n.AccountUse)})
+			}
+			items = append(items,
+				overlay.MenuItem{Key: "skin", Label: s.tr(i18n.AccountSkinView)},
+				overlay.MenuItem{Key: "logout", Label: s.tr(i18n.AccountLogout), Danger: true},
+			)
+			s.attachMenu(c, row, items, func(key string) {
+				switch key {
+				case "use":
+					s.setActiveAccount(acc.ID)
+				case "skin":
+					s.loadAccountSkin(acc.ID)
+				case "logout":
 					s.logoutAccount(acc.ID)
 				}
 			})

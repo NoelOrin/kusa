@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
@@ -25,42 +27,37 @@ func helpLinks() []helpLink {
 	}
 }
 
-// viewHelp 绘制帮助页：静态说明与真实项目/反馈链接。
+// viewHelp 绘制帮助页：内置主题文本与真实项目/反馈链接。
 func (s *State) viewHelp(c *ui.Context) {
 	tk := lobetheme.TokensOf(c)
-	sections := []struct {
-		title i18n.Key
-		body  i18n.Key
-	}{
-		{i18n.HelpAbout, i18n.HelpAboutBody},
-		{i18n.HelpShortcuts, i18n.HelpShortcutsBody},
-		{i18n.HelpResources, i18n.HelpResourcesBody},
-	}
-	for _, section := range sections {
-		uiCard(c, s.tr(section.title), func() {
-			uiValue(c, s.tr(section.body))
-			if section.title != i18n.HelpResources {
-				return
-			}
-			for _, link := range helpLinks() {
-				uiDivider(c)
-				ui.Text(c, s.tr(link.title)).FontSize(12).FontWeight(600).TextColor(tk.Text)
-				ui.Text(c, link.url).FontSize(11.5).TextColor(tk.TextSecondary).SingleLine()
-				ui.Row(c).FillWidth().Gap(8).Children(func() {
-					open := uiButtonSecondary(c, s.tr(i18n.ActionOpenLink))
-					if open.Clicked() {
-						s.openURL(link.url)
-					}
-					copied := uiButtonSecondary(c, s.tr(i18n.ActionCopyLink))
-					if copied.Clicked() {
-						s.copyText(link.url)
-					}
-				})
+	for _, id := range i18n.HelpTopicIDs() {
+		id := id
+		uiCard(c, s.tr(i18n.HelpTopicTitleKey(id)), func() {
+			for _, line := range strings.Split(s.tr(i18n.HelpTopicBodyKey(id)), "\n") {
+				ui.Text(c, line).FontSize(12.5).LineHeight(1.7).TextColor(tk.TextSecondary)
 			}
 		})
 	}
+	uiCard(c, s.tr(i18n.HelpResources), func() {
+		uiValue(c, s.tr(i18n.HelpResourcesBody))
+		for _, link := range helpLinks() {
+			uiDivider(c)
+			ui.Text(c, s.tr(link.title)).FontSize(12).FontWeight(600).TextColor(tk.Text)
+			ui.Text(c, link.url).FontSize(11.5).TextColor(tk.TextSecondary).SingleLine()
+			ui.Row(c).FillWidth().Gap(8).Children(func() {
+				open := uiButtonSecondary(c, s.tr(i18n.ActionOpenLink))
+				if open.Clicked() {
+					s.openURL(link.url)
+				}
+				copied := uiButtonSecondary(c, s.tr(i18n.ActionCopyLink))
+				if copied.Clicked() {
+					s.copyText(link.url)
+				}
+			})
+		}
+	})
 	ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 		brandSeal(c, 22)
-		uiHint(c, s.tr(i18n.AppTitle)+" v0.1.0")
+		uiHint(c, s.tr(i18n.AppTitle)+" "+s.versionText())
 	})
 }

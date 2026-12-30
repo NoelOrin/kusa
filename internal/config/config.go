@@ -53,6 +53,12 @@ type Launcher struct {
 	MicrosoftRedirectURI string `json:"microsoftRedirectURI,omitempty"`
 	// Launch 是全局默认启动参数；实例中非零/非空的同名字段覆盖这里的值。
 	Launch LaunchDefaults `json:"launch"`
+	// Manage 是管理页配置：源策略、下载行为与社区设置。
+	Manage GameManageSettings `json:"manage"`
+	// Network 是代理与 DNS 配置。
+	Network NetworkSettings `json:"network"`
+	// UI 是界面与体验配置。
+	UI UISettings `json:"ui"`
 }
 
 // LaunchDefaults 是全局默认启动参数。
@@ -77,6 +83,26 @@ type LaunchDefaults struct {
 	Fullscreen bool `json:"fullscreen"`
 	// AutoJoinServer 是启动后自动进入的服务器地址 host[:port]；空表示不自动进入。
 	AutoJoinServer string `json:"autoJoinServer,omitempty"`
+	// MemoryInitialMB 是初始堆内存（-Xms，MB）；0 表示不指定。
+	MemoryInitialMB int `json:"memoryInitialMB,omitempty"`
+	// LockMemory 表示锁定内存分配（-Xms 等于 -Xmx）。
+	LockMemory bool `json:"lockMemory,omitempty"`
+	// CustomInfo 是实例自定义信息（显示在实例列表/概览）。
+	CustomInfo string `json:"customInfo,omitempty"`
+	// PreLaunchCommand 是启动前执行的命令；空表示不执行。
+	PreLaunchCommand string `json:"preLaunchCommand,omitempty"`
+	// PreLaunchWait 表示等待启动前命令执行完成再启动游戏。
+	PreLaunchWait bool `json:"preLaunchWait,omitempty"`
+	// ProcessPriority 是游戏进程优先级：normal/belowNormal/aboveNormal/high/realtime。
+	ProcessPriority string `json:"processPriority,omitempty"`
+	// IPStack 是 IP 协议偏好：default/ipv4/ipv6。
+	IPStack string `json:"ipStack,omitempty"`
+	// LauncherVisibility 是启动游戏后的启动器可见性：keep/close/hideAndReopen/minimizeAndReopen。
+	LauncherVisibility string `json:"launcherVisibility,omitempty"`
+	// DisableCrashAnalysis 表示禁用自动崩溃分析。
+	DisableCrashAnalysis bool `json:"disableCrashAnalysis,omitempty"`
+	// WindowTitle 是游戏窗口标题模板；空表示保持默认。
+	WindowTitle string `json:"windowTitle,omitempty"`
 }
 
 // DefaultLaunch 返回全局默认启动参数：自动分配内存、2 GB 手动内存档位与 Minecraft 默认窗口尺寸。
@@ -116,6 +142,9 @@ func Default() Launcher {
 		Theme:                  theme.Launcher(),
 		MaxConnections:         8,
 		Launch:                 DefaultLaunch(),
+		Manage:                 DefaultGameManageSettings(),
+		Network:                DefaultNetworkSettings(),
+		UI:                     DefaultUISettings(),
 	}
 }
 
@@ -254,6 +283,15 @@ func (c Launcher) Validate() error {
 	if err := c.Launch.Validate(); err != nil {
 		return fmt.Errorf("launch 校验失败: %w", err)
 	}
+	if err := c.Manage.Validate(); err != nil {
+		return fmt.Errorf("manage 校验失败: %w", err)
+	}
+	if err := c.Network.Validate(); err != nil {
+		return fmt.Errorf("network 校验失败: %w", err)
+	}
+	if err := c.UI.Validate(); err != nil {
+		return fmt.Errorf("ui 校验失败: %w", err)
+	}
 	if err := c.Theme.Validate(); err != nil {
 		return fmt.Errorf("theme 校验失败: %w", err)
 	}
@@ -286,7 +324,43 @@ func (l LaunchDefaults) Validate() error {
 			return fmt.Errorf("autoJoinServer %q 非法: %w", l.AutoJoinServer, err)
 		}
 	}
+	if l.MemoryInitialMB != 0 && (l.MemoryInitialMB < MinMemoryMB || l.MemoryInitialMB > MaxMemoryMB) {
+		return fmt.Errorf("memoryInitialMB 必须在 %d-%d MB 之间，当前 %d", MinMemoryMB, MaxMemoryMB, l.MemoryInitialMB)
+	}
+	if p := l.EffectiveProcessPriority(); !isKnown(p, []string{"normal", "belowNormal", "aboveNormal", "high", "realtime"}) {
+		return fmt.Errorf("processPriority %q 非法", l.ProcessPriority)
+	}
+	if s := l.EffectiveIPStack(); !isKnown(s, []string{"default", "ipv4", "ipv6"}) {
+		return fmt.Errorf("ipStack %q 非法", l.IPStack)
+	}
+	if v := l.EffectiveLauncherVisibility(); !isKnown(v, []string{"keep", "hideAndReopen", "minimizeAndReopen"}) {
+		return fmt.Errorf("launcherVisibility %q 非法", l.LauncherVisibility)
+	}
 	return nil
+}
+
+// EffectiveProcessPriority 返回生效的进程优先级。
+func (l LaunchDefaults) EffectiveProcessPriority() string {
+	if l.ProcessPriority == "" {
+		return "normal"
+	}
+	return l.ProcessPriority
+}
+
+// EffectiveIPStack 返回生效的 IP 协议偏好。
+func (l LaunchDefaults) EffectiveIPStack() string {
+	if l.IPStack == "" {
+		return "default"
+	}
+	return l.IPStack
+}
+
+// EffectiveLauncherVisibility 返回生效的启动器可见性策略。
+func (l LaunchDefaults) EffectiveLauncherVisibility() string {
+	if l.LauncherVisibility == "" {
+		return "keep"
+	}
+	return l.LauncherVisibility
 }
 
 func validateHTTPURL(raw string) error {

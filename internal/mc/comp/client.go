@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -166,6 +167,42 @@ func (c *Client) Files(ctx context.Context, s Source, id string, filter FileFilt
 	return FilterFiles(files, filter), nil
 }
 
+// File 返回项目指定 id 的文件；不存在时返回 ErrNotFound。
+func (c *Client) File(ctx context.Context, s Source, projectID, fileID string) (File, error) {
+	if fileID == "" {
+		return File{}, fmt.Errorf("comp: 文件 id 不能为空: %w", ErrInvalid)
+	}
+	files, err := c.Files(ctx, s, projectID, FileFilter{})
+	if err != nil {
+		return File{}, err
+	}
+	for _, file := range files {
+		if file.ID == fileID {
+			return file, nil
+		}
+	}
+	return File{}, fmt.Errorf("comp: 项目 %s 中没有文件 %s: %w", projectID, fileID, ErrNotFound)
+}
+
+// LatestCompatibleFile 返回项目最新发布且声明支持 gameVersion 的文件。
+// 与 PCL CE 附加项选择一致，按发布时间倒序取第一个匹配版本。
+func (c *Client) LatestCompatibleFile(ctx context.Context, s Source, projectID, gameVersion string) (File, error) {
+	if gameVersion == "" {
+		return File{}, fmt.Errorf("comp: 选择兼容文件需要游戏版本: %w", ErrInvalid)
+	}
+	files, err := c.Files(ctx, s, projectID, FileFilter{GameVersion: gameVersion})
+	if err != nil {
+		return File{}, err
+	}
+	if len(files) == 0 {
+		return File{}, fmt.Errorf("comp: 项目 %s 没有支持 Minecraft %s 的文件: %w", projectID, gameVersion, ErrNotFound)
+	}
+	sort.SliceStable(files, func(i, j int) bool {
+		return files[i].PublishedAt.After(files[j].PublishedAt)
+	})
+	return files[0], nil
+}
+
 // Favorites 返回全部收藏。
 func (c *Client) Favorites(ctx context.Context) ([]Favorite, error) {
 	favs, err := c.store.Favorites(ctx)
@@ -187,6 +224,31 @@ func (c *Client) ToggleFavorite(ctx context.Context, s Source, id string, on boo
 		return fmt.Errorf("comp: 更新收藏失败: %w", err)
 	}
 	return nil
+}
+
+// FavoriteGroups 返回用户创建的收藏分组名（不含默认分组）。
+func (c *Client) FavoriteGroups(ctx context.Context) ([]string, error) {
+	return c.store.FavoriteGroups(ctx)
+}
+
+// SetFavoriteGroup 把收藏移动到分组；空字符串表示默认分组。
+func (c *Client) SetFavoriteGroup(ctx context.Context, s Source, projectID, group string) error {
+	return c.store.SetFavoriteGroup(ctx, s, projectID, group)
+}
+
+// CreateFavoriteGroup 创建一个收藏分组。
+func (c *Client) CreateFavoriteGroup(ctx context.Context, name string) error {
+	return c.store.CreateFavoriteGroup(ctx, name)
+}
+
+// RenameFavoriteGroup 重命名收藏分组。
+func (c *Client) RenameFavoriteGroup(ctx context.Context, oldName, newName string) error {
+	return c.store.RenameFavoriteGroup(ctx, oldName, newName)
+}
+
+// DeleteFavoriteGroup 删除收藏分组，组内收藏回到默认分组。
+func (c *Client) DeleteFavoriteGroup(ctx context.Context, name string) error {
+	return c.store.DeleteFavoriteGroup(ctx, name)
 }
 
 // Download 按安装计划将文件下载到 destModsDir，返回已完成文件的落盘路径。
@@ -278,6 +340,35 @@ func (c *Client) Download(ctx context.Context, plan InstallPlan, destModsDir str
 		return downloaded, fmt.Errorf("comp: 下载失败: %w", err)
 	}
 	return downloaded, nil
+}
+
+// DownloadFile 下载单个资源文件到指定路径，校验通过后原子移入目标位置。
+func (c *Client) DownloadFile(ctx context.Context, file File, dest string, onProgress func(net.Progress)) error {
+	if strings.TrimSpace(dest) == "" {
+		return fmt.Errorf("comp: 下载目标路径不能为空: %w", ErrInvalid)
+	}
+	if err := file.Validate(); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return fmt.Errorf("comp: 创建下载目录失败: %w", err)
+	}
+	tempDir, err := os.MkdirTemp(filepath.Dir(dest), ".kusa-comp-*")
+	if err != nil {
+		return fmt.Errorf("comp: 创建下载临时目录失败: %w", err)
+	}
+	defer os.RemoveAll(tempDir)
+	downloaded, err := c.Download(ctx, InstallPlan{Files: []File{file}}, tempDir, onProgress)
+	if err != nil {
+		return err
+	}
+	if len(downloaded) != 1 {
+		return fmt.Errorf("comp: 下载结果数量异常: %d: %w", len(downloaded), ErrInvalid)
+	}
+	if err := os.Rename(downloaded[0].Path, dest); err != nil {
+		return fmt.Errorf("comp: 保存下载文件失败: %w", err)
+	}
+	return nil
 }
 
 // verifySHA512 校验文件 SHA512；不匹配时删除文件并返回 net.ErrChecksumMismatch。

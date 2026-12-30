@@ -1,8 +1,13 @@
 package ui
 
 import (
+	"context"
+	"path/filepath"
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
+	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -15,6 +20,8 @@ type InstanceDraft struct {
 	Name string
 	// VersionID 是游戏版本。
 	VersionID string
+	// Location 是实例父文件夹；空表示默认实例根目录。
+	Location string
 }
 
 // instanceListRow 绘制一行实例：圆角浅底行、主题色头像与运行中胶囊标签，返回是否被点击。
@@ -46,6 +53,9 @@ func (s *State) instanceListRow(c *ui.Context, inst InstanceView, active bool, o
 			if inst.Group != "" {
 				desc += " · " + s.tr(i18n.InstancesGroup) + ": " + inst.Group
 			}
+			if inst.CustomInfo != "" {
+				desc += " · " + inst.CustomInfo
+			}
 			ui.Text(c, desc).FontSize(10).TextColor(tk.TextTertiary).SingleLine()
 		})
 		if inst.Running {
@@ -54,6 +64,21 @@ func (s *State) instanceListRow(c *ui.Context, inst InstanceView, active bool, o
 				ui.Text(c, s.tr(i18n.LabelRunning)).FontSize(9).FontWeight(600).
 					TextColor(tk.PrimaryText).SingleLine()
 			})
+		}
+	})
+	s.attachMenu(c, b, []overlay.MenuItem{
+		{Key: "select", Label: s.tr(i18n.ActionSelect)},
+		{Key: "settings", Label: s.tr(i18n.ActionInstanceSettings)},
+		{Key: "open", Label: s.tr(i18n.ActionOpenFolder)},
+	}, func(key string) {
+		if onSelect != nil {
+			onSelect()
+		}
+		switch key {
+		case "settings":
+			s.Select(PageInstanceSettings)
+		case "open":
+			s.openInstanceDir()
 		}
 	})
 	clicked := b.Clicked()
@@ -111,6 +136,9 @@ func (s *State) viewInstances(c *ui.Context) {
 		})
 		uiDivider(c)
 		s.detailRow(c, i18n.InstancesVersion, inst.VersionID)
+		if inst.CustomInfo != "" {
+			s.detailRow(c, i18n.SettingsCustomInfo, inst.CustomInfo)
+		}
 		if inst.Group != "" {
 			s.detailRow(c, i18n.InstancesGroup, inst.Group)
 		}
@@ -138,6 +166,20 @@ func (s *State) viewInstances(c *ui.Context) {
 		})
 	})
 
+	uiCard(c, s.tr(i18n.InstancesFolders), func() {
+		if s.Commands.InstanceRoots != nil {
+			for _, root := range s.Commands.InstanceRoots() {
+				uiValue(c, root)
+			}
+		}
+		if s.Commands.SelectFolder != nil && s.Commands.AddInstanceRoot != nil {
+			if add := uiButtonSecondary(c, s.tr(i18n.ActionAddFolder)); add.Clicked() {
+				s.addInstanceFolder()
+			}
+		}
+		uiHint(c, s.tr(i18n.InstancesFoldersHint))
+	})
+
 	uiCard(c, s.tr(i18n.InstancesNew), func() {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.End).Children(func() {
 			ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
@@ -155,6 +197,55 @@ func (s *State) viewInstances(c *ui.Context) {
 				s.createInstance()
 			}
 		})
+		root := ""
+		if s.Commands.InstanceRoot != nil {
+			root = s.Commands.InstanceRoot()
+		}
+		location := strings.TrimSpace(s.NewInstance.Location)
+		if location == "" {
+			location = root
+		}
+		if location != "" {
+			shown := location
+			if name := strings.TrimSpace(s.NewInstance.Name); name != "" {
+				shown = filepath.Join(location, name)
+			}
+			ui.Column(c).FillWidth().Gap(2).Children(func() {
+				uiLabel(c, s.tr(i18n.DownloadInstanceLocation))
+				uiValue(c, shown)
+			})
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				if s.Commands.SelectFolder != nil {
+					if btn := uiButtonSecondary(c, s.tr(i18n.ActionChangeLocation)); btn.Clicked() {
+						s.chooseInstanceLocation(&s.NewInstance.Location)
+					}
+				}
+				if location != root {
+					if btn := uiLinkButton(c, s.tr(i18n.ActionResetLocation)); btn.Clicked() {
+						s.NewInstance.Location = ""
+					}
+				}
+			})
+			uiHint(c, s.tr(i18n.DownloadInstanceLocationHint))
+		}
+	})
+}
+
+// addInstanceFolder 选择一个包含实例子目录的文件夹并登记，刷新实例列表。
+func (s *State) addInstanceFolder() {
+	if s.Commands.SelectFolder == nil || s.Commands.AddInstanceRoot == nil {
+		s.LastError = s.tr(i18n.ErrorActionUnavailable)
+		return
+	}
+	s.invoke(func(ctx context.Context) error {
+		dir, err := s.Commands.SelectFolder(ctx)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(dir) == "" {
+			return nil
+		}
+		return s.Commands.AddInstanceRoot(ctx, dir)
 	})
 }
 

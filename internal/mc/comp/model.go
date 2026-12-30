@@ -86,15 +86,17 @@ const (
 
 // Project 是跨站统一的资源项目摘要。
 type Project struct {
-	Source     Source    `json:"source"`
-	ID         string    `json:"id"`
-	Slug       string    `json:"slug"`
-	Title      string    `json:"title"`
-	Summary    string    `json:"summary"`
-	IconURL    string    `json:"iconUrl,omitempty"`
-	Categories []string  `json:"categories,omitempty"`
-	Downloads  int64     `json:"downloads"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	Source Source `json:"source"`
+	ID     string `json:"id"`
+	// Type 是资源项目类型；旧缓存可能为空。
+	Type       ProjectType `json:"type,omitempty"`
+	Slug       string      `json:"slug"`
+	Title      string      `json:"title"`
+	Summary    string      `json:"summary"`
+	IconURL    string      `json:"iconUrl,omitempty"`
+	Categories []string    `json:"categories,omitempty"`
+	Downloads  int64       `json:"downloads"`
+	UpdatedAt  time.Time   `json:"updatedAt"`
 }
 
 // Dependency 是某个文件对其他资源项目的依赖引用。
@@ -215,6 +217,8 @@ type Favorite struct {
 	Source    Source    `json:"source"`
 	ProjectID string    `json:"projectId"`
 	AddedAt   time.Time `json:"addedAt"`
+	// Group 是收藏分组名；空表示默认分组。
+	Group string `json:"group,omitempty"`
 }
 
 // WarningOptionalSkipped 表示可选依赖未包含在安装计划中。
@@ -233,6 +237,28 @@ type DepOptions struct {
 	// Installed 是已安装文件集合，按 SHA1/SHA512/Murmur2 去重。
 	Installed       []File
 	IncludeOptional bool
+}
+
+// LocalModFile 是本地模组文件的校验信息，用于匹配资源站版本。
+type LocalModFile struct {
+	FileName string
+	SHA1     string
+	Murmur2  string
+}
+
+// ModUpdate 是一次模组更新检查的结果。
+type ModUpdate struct {
+	FileName         string
+	Source           Source
+	ProjectID        string
+	ProjectTitle     string
+	InstalledVersion string
+	LatestVersion    string
+	LatestFileID     string
+	LatestURL        string
+	LatestSHA1       string
+	LatestSize       int64
+	HasUpdate        bool
 }
 
 // InstallPlan 是依赖解析产出的下载计划。

@@ -26,6 +26,7 @@ func (s *State) Subscribe(bus *event.Bus) func() {
 		event.TopicInstallProgress,
 		event.TopicLaunchOutput,
 		event.TopicLaunchExit,
+		event.TopicLaunchStage,
 		event.TopicConfigChanged,
 		event.TopicUpdateAvailable,
 		event.TopicUpdateProgress,
@@ -49,6 +50,14 @@ func (s *State) Subscribe(bus *event.Bus) func() {
 // drainEvents 在 UI 线程消费当前积压的事件并更新只读快照。
 func (s *State) drainEvents() {
 	for {
+		if s.drops != nil {
+			select {
+			case paths := <-s.drops:
+				s.handleDroppedFiles(paths)
+				continue
+			default:
+			}
+		}
 		if s.events != nil {
 			select {
 			case env := <-s.events:
@@ -93,8 +102,17 @@ func (s *State) applyEvent(env event.Envelope) {
 		if !ok {
 			return
 		}
-		s.pushLog(LogLine{Seq: p.Seq, Instance: p.Instance, Line: p.Line})
+		s.pushLog(LogLine{Seq: p.Seq, Instance: p.Instance, Line: p.Line, Level: p.Level})
 		s.setRunning(p.Instance, true)
+	case event.TopicLaunchStage:
+		p, ok := env.Payload.(event.LaunchStage)
+		if !ok {
+			return
+		}
+		if s.LaunchStages == nil {
+			s.LaunchStages = map[string]string{}
+		}
+		s.LaunchStages[p.Instance] = p.Stage
 	case event.TopicLaunchExit:
 		p, ok := env.Payload.(event.LaunchExit)
 		if !ok {
@@ -110,6 +128,15 @@ func (s *State) applyEvent(env event.Envelope) {
 				At: p.At, Instance: p.Instance, Reason: reason,
 				Cause: p.Cause, Evidence: append([]string(nil), p.Evidence...), LogPath: p.LogPath,
 			})
+			if titleKey, ok := crashCauseTitleKey(p.Cause); ok && !s.Settings.DisableCrashAnalysis {
+				s.askConfirm(ConfirmDialog{
+					Title:        s.tr(i18n.CrashDialogTitle),
+					Body:         fmt.Sprintf(s.tr(i18n.CrashDialogBody), s.tr(titleKey), reason),
+					ConfirmLabel: s.tr(i18n.CrashDialogAction),
+					CancelLabel:  s.tr(i18n.ActionClose),
+					OnConfirm:    func() { s.Select(PageCrash) },
+				})
+			}
 		}
 	case event.TopicConfigChanged:
 		p, ok := env.Payload.(event.ConfigChanged)

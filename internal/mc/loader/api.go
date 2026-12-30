@@ -110,13 +110,18 @@ type Registry struct {
 	resolvers map[Kind]Resolver
 	// CacheDir 是版本列表缓存目录（<data>/cache/loaders）；空表示不落盘缓存。
 	CacheDir string
+	// fetcher / preferMojang 供独立的安装器列表接口使用。
+	fetcher      Fetcher
+	preferMojang bool
 }
 
 // NewRegistry 构造加载器注册表。
 func NewRegistry(fetcher Fetcher, cfg config.Launcher) *Registry {
 	e := env{fetcher: fetcher, preferMojang: cfg.PreferMojang}
 	r := &Registry{
-		resolvers: make(map[Kind]Resolver, 7),
+		resolvers:    make(map[Kind]Resolver, 7),
+		fetcher:      fetcher,
+		preferMojang: cfg.PreferMojang,
 	}
 	r.resolvers[Fabric] = &fabricResolver{env: e}
 	r.resolvers[LegacyFabric] = &fabricResolver{env: e, legacy: true}

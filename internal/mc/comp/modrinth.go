@@ -40,6 +40,7 @@ type modrinthHit struct {
 
 type modrinthProject struct {
 	ID          string    `json:"id"`
+	ProjectType string    `json:"project_type"`
 	Slug        string    `json:"slug"`
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
@@ -132,6 +133,7 @@ func (c *Client) searchModrinth(ctx context.Context, q Query) (SearchResult, err
 		p := Project{
 			Source:     Modrinth,
 			ID:         hit.ProjectID,
+			Type:       ProjectType(hit.ProjectType),
 			Slug:       hit.Slug,
 			Title:      hit.Title,
 			Summary:    hit.Description,
@@ -157,6 +159,7 @@ func (c *Client) projectModrinth(ctx context.Context, id string) (Project, error
 	return Project{
 		Source:     Modrinth,
 		ID:         raw.ID,
+		Type:       ProjectType(raw.ProjectType),
 		Slug:       raw.Slug,
 		Title:      raw.Title,
 		Summary:    raw.Description,

@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"fmt"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
@@ -126,111 +124,35 @@ func (s *State) activeProgress() ProgressView {
 	return s.Downloads
 }
 
-// viewLaunch 绘制启动页右侧内容：继续游戏、最近实例、墨色公告卡、更新与提示、启动日志。
+// viewLaunch 绘制启动页：账号/皮肤/启动阶段 + 按主页预设与开关渲染的卡片。
 func (s *State) viewLaunch(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
-	if inst, ok := s.selectedInstanceView(); ok {
-		inst := inst
-		uiCard(c, s.tr(i18n.HomeContinue), func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(11).Children(func() {
-				uiAvatar(c, inst.Name, 42)
-				ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
-					ui.Text(c, inst.Name).FontSize(17).FontWeight(700).LetterSpacing(-0.2).
-						TextColor(tk.Text).SingleLine()
-					meta := inst.VersionID
-					if inst.Group != "" {
-						meta += " · " + s.tr(i18n.InstancesGroup) + ": " + inst.Group
-					}
-					ui.Text(c, meta).FontSize(10).TextColor(tk.TextTertiary).SingleLine()
-				})
-				art := ui.Row(c).Size(78, 54).Shrink(0).Radius(14).Background(tk.PrimaryFillQuaternary)
-				artColor := art.AnimateColor("art-color", tk.Primary, motion.ThemeColor)
-				art.Draw(func(p *ui.Painter, r ui.Rect) {
-					drawHalftoneMeadow(p, ui.Rect{X: r.X + 8, Y: r.Y + 6, W: r.W - 16, H: r.H - 12}, artColor)
-				})
-			})
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				launch := uiPlayButton(c, s.tr(i18n.ActionLaunch), 34)
-				if launch.Clicked() {
-					s.launchSelected()
-				}
-				settings := uiButtonSecondary(c, s.tr(i18n.ActionInstanceSettings))
-				if settings.Clicked() {
-					s.Select(PageInstanceSettings)
-				}
-			})
-		})
+	s.ensureSkinImage()
+	s.viewLaunchAccountCard(c)
+	preset := s.Settings.HomepagePreset
+	if preset == "custom" {
+		s.viewLaunchCustomHomepage(c)
+		return
 	}
-
-	uiCardWithIcon(c, iconSun, s.tr(i18n.HomeRecent), func() {
-		if len(s.Instances) == 0 {
-			uiHint(c, s.tr(i18n.HomeNoRecent))
-			return
-		}
-		for i, inst := range s.Instances {
-			if i >= 5 {
-				break
-			}
-			inst := inst
-			s.instanceListRow(c, inst, s.SelectedInstance == inst.Name, func() {
-				s.SelectedInstance = inst.Name
-			})
-		}
-	})
-
-	uiCardInk(c, s.tr(i18n.HomeAnnouncement), func() {
-		ui.Text(c, s.announcementText()).FontSize(11.5).
-			TextColor(tint(tk.BgBase, 0.72)).LineHeight(1.7)
-		if s.Commands.FetchAnnouncement != nil {
-			label := s.tr(i18n.HomeAnnouncementRefresh)
-			if s.announcementLoading {
-				label = s.tr(i18n.HomeAnnouncementRefreshing)
-			}
-			refresh := ui.ButtonBase(c).Row().AlignItems(ui.Center).Padding(2, 8, 2, 8).
-				Radius(999).Background(tint(tk.BgBase, 0.14)).Cursor(ui.CursorPointer).
-				Transition(motion.Fade)
-			if refresh.Hovered() {
-				refresh = refresh.Background(tint(tk.BgBase, 0.24))
-			}
-			refresh.Children(func() {
-				ui.Text(c, label).FontSize(10.5).FontWeight(600).
-					TextColor(tint(tk.BgBase, 0.85)).SingleLine()
-			})
-			if refresh.Clicked() {
-				s.refreshAnnouncement()
-			}
-			motion.Pressable(refresh)
-		}
-	})
-
-	if s.Update.Available {
-		uiCard(c, s.tr(i18n.HomeUpdateAvailable), func() {
-			text := s.Update.Version
-			if s.Update.Notes != "" {
-				text += " · " + s.Update.Notes
-			}
-			uiValue(c, text)
-		})
+	if preset == "news" && s.homepageCardVisible("announcement") {
+		s.viewLaunchAnnouncementCard(c)
 	}
-
-	uiCard(c, s.tr(i18n.LaunchHintTitle), func() {
-		uiValue(c, s.tr(i18n.LaunchHintBody))
-	})
-
-	if len(s.RecentLog) > 0 {
-		uiCard(c, s.tr(i18n.LaunchLogTitle), func() {
-			lines := tailLines(s.RecentLog, 10)
-			ui.Column(c).Gap(2).Children(func() {
-				for _, line := range lines {
-					ui.Text(c, fmt.Sprintf("%d  %s", line.Seq, line.Line)).FontSize(12).
-						TextColor(lobetheme.TokensOf(c).TextSecondary).SingleLine()
-				}
-			})
-			link := uiLinkButton(c, s.tr(i18n.NavLogs))
-			if link.Clicked() {
-				s.Select(PageLogs)
-			}
-		})
+	if s.homepageCardVisible("continue") {
+		s.viewLaunchContinueCard(c)
+	}
+	if s.homepageCardVisible("recent") {
+		s.viewLaunchRecentCard(c)
+	}
+	if preset != "news" && s.homepageCardVisible("announcement") {
+		s.viewLaunchAnnouncementCard(c)
+	}
+	if s.homepageCardVisible("update") {
+		s.viewLaunchUpdateCard(c)
+	}
+	if s.homepageCardVisible("tips") {
+		s.viewLaunchTipsCard(c)
+	}
+	if s.homepageCardVisible("logs") {
+		s.viewLaunchLogsCard(c)
 	}
 }
 

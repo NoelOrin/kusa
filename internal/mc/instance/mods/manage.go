@@ -113,3 +113,27 @@ func Delete(ctx context.Context, modsDir, fileName string) error {
 	}
 	return nil
 }
+
+// Trash 校验 mod 文件并通过 move 把它移到回收站。
+func Trash(ctx context.Context, modsDir, fileName string, move func(context.Context, string) error) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("mods: 移入回收站已取消: %w", err)
+	}
+	if move == nil {
+		return fmt.Errorf("mods: 缺少回收站实现")
+	}
+	path, err := Path(modsDir, fileName)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("mods: mod %q 不存在: %w", fileName, ErrNotAMod)
+		}
+		return fmt.Errorf("mods: 检查 %s 失败: %w", path, err)
+	}
+	if err := move(ctx, path); err != nil {
+		return fmt.Errorf("mods: 移入回收站失败: %w", err)
+	}
+	return nil
+}

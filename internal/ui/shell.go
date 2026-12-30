@@ -235,6 +235,10 @@ type State struct {
 	Themes map[string]theme.Theme
 	// Commands 是 app 注入的命令集合。
 	Commands Commands
+	// Version 是启动器版本号（由 cli.Version 注入）。
+	Version string
+	// Region 是日期时间格式化使用的区域设置。
+	Region string
 
 	// 只读快照，由 Subscribe/drainEvents 在 UI 帧更新。
 	// AccountName 是当前账号显示名。
@@ -295,6 +299,41 @@ type State struct {
 	pausedLogs []LogLine
 	// LogExportPath 是日志导出路径草稿。
 	LogExportPath string
+	// LogLevels 是启用的日志级别过滤集合；空集合表示显示全部级别。
+	LogLevels map[string]bool
+	// LogMaxLines 是日志缓冲的最大行数；0 表示不限制。
+	LogMaxLines int
+	// LogMaxDraft 是日志页最大行数输入草稿。
+	LogMaxDraft float64
+	// logMaxSeen 记录上次同步到草稿的最大行数。
+	logMaxSeen int
+	// Sessions 是运行中的游戏会话快照。
+	Sessions []SessionView
+	// LaunchStages 是各会话最近上报的启动阶段。
+	LaunchStages map[string]string
+	// Feedback 是拉取到的仓库反馈列表。
+	Feedback        []FeedbackItemView
+	feedbackLoaded  bool
+	feedbackLoading bool
+	feedbackTried   bool
+	feedbackErr     string
+	// 启动页账号皮肤预览状态。
+	skinImageFor     string
+	skinImageLoading bool
+	skinImageErr     string
+	skinBitmap       *ui.Bitmap
+	// 自定义主页内容缓存。
+	homepageCustom        string
+	homepageCustomFor     string
+	homepageCustomLoading bool
+	homepageCustomErr     string
+	// 启动器窗口可见性状态。
+	hadSessions    bool
+	hiddenByLaunch bool
+	// revealHidden 表示 F12 临时显示被隐藏的页面。
+	revealHidden bool
+	// drops 是窗口文件拖放到 UI 帧的投递通道。
+	drops chan []string
 	// SettingsDraft 是设置页的可编辑草稿。
 	SettingsDraft SettingsDraft
 	// SystemMemory 是系统物理内存快照，供内存分配预览使用。
@@ -310,6 +349,7 @@ type State struct {
 	CompSource           string
 	CompVersion          string
 	CompLoader           string
+	CompTag              string
 	CompSort             string
 	CompPage             int
 	CompResultPage       int
@@ -323,6 +363,26 @@ type State struct {
 	CompFavorites        []CompProjectView
 	compFavoritesLoaded  bool
 	compFavoritesLoading bool
+	// 社区资源详情页状态：来源、项目、加载状态与文件筛选。
+	CompDetailSource        string
+	CompDetailID            string
+	CompDetail              CompProjectView
+	CompDetailLoading       bool
+	CompDetailErr           string
+	CompDetailVersionFilter string
+	CompDetailLoaderFilter  string
+	// 收藏分组状态。
+	CompFavoriteGroups       []string
+	CompFavoriteGroup        string
+	compFavoriteGroupsLoaded bool
+	CompFavoriteDraft        string
+	CompFavoriteMoveTargets  []string
+	CompFavoriteRenameDraft  string
+	// 实例模组更新检查状态。
+	ModUpdates        []ModUpdateView
+	modUpdatesFor     string
+	modUpdatesLoading bool
+	modUpdatesErr     string
 
 	// 版本与加载器版本下拉状态。
 	MinecraftVersions     []VersionOptionView
@@ -333,6 +393,31 @@ type State struct {
 	LoaderVersionsLoading bool
 	LoaderVersionsErr     string
 	loaderVersionsFor     string
+	// 下载页安装向导状态：版本选择后进入配置阶段，否则展示版本分类列表。
+	downloadConfiguring bool
+	// installNameEdited 表示用户改过实例名；false 时随加载器选择自动更新默认名。
+	installNameEdited bool
+	// installAutoName 是最近一次自动生成的实例名。
+	installAutoName string
+	// installOpenCategory 是版本列表当前展开的分类；空表示均折叠。
+	installOpenCategory string
+	// installLoaderOpen 是安装向导中当前展开的加载器卡片标识。
+	installLoaderOpen string
+	// installAddonOpen 是安装向导中当前展开的附加组件卡片标识。
+	installAddonOpen string
+	// addonFiles / addonFilesKey 缓存当前展开附加组件的可选文件列表。
+	addonFiles        []InstallAddonFileView
+	addonFilesKey     string
+	addonFilesLoading bool
+	addonFilesErr     string
+	// 安装包页面状态：当前加载器、展开的游戏版本、分页与版本列表。
+	packageLoaderFor       string
+	packageOpenGame        string
+	packageGamePage        int
+	packageVersions        []PackageVersionView
+	packageVersionsKey     string
+	packageVersionsLoading bool
+	packageVersionsErr     string
 
 	// 账号状态。
 	Accounts        []AccountView
@@ -396,6 +481,10 @@ type State struct {
 	fromAccent ui.Color
 	// themeFlashActive 表示满窗色块过渡仍在播放；播完即停止构建覆盖层，下一轮重新开始。
 	themeFlashActive bool
+	// confirm 是当前打开的确认弹窗。
+	confirm *ConfirmDialog
+	// confirmOpen 与 confirm 同步，供弹窗组件关闭时使用。
+	confirmOpen bool
 }
 
 // NewState 返回默认界面状态。
@@ -407,11 +496,18 @@ func NewState(lang string) *State {
 		tabPages:          [5]Page{PageLaunch, PageDownloadInstall, PageMultiplayer, PageToolsTest, PageSetupLaunch},
 		events:            make(chan event.Envelope, eventBuffer),
 		results:           make(chan asyncResult, 64),
+		drops:             make(chan []string, 8),
 		logs:              NewLogRing(1000),
+		LogLevels:         map[string]bool{},
+		LogMaxLines:       1000,
+		LogMaxDraft:       1000,
+		logMaxSeen:        1000,
+		LaunchStages:      map[string]string{},
 		SettingsDraft:     SettingsDraft{Language: lang},
 		CompSource:        "modrinth",
 		AccountDraft:      AccountDraft{Method: "offline"},
 		JavaDownloadMajor: 17,
+		Download:          DownloadDraft{Isolated: true},
 		tabHover:          -1,
 	}
 }
@@ -606,6 +702,7 @@ func (s *State) View(c *ui.Context) {
 	s.drainEvents()
 	s.refreshLiveState()
 	s.applyTheme(c)
+	s.registerShortcuts(c)
 	tk := lobetheme.TokensOf(c)
 	s.beatTheme(tk)
 
@@ -629,6 +726,7 @@ func (s *State) View(c *ui.Context) {
 			s.themeFlash(c)
 		}
 		s.windowControls(c)
+		s.viewConfirm(c)
 	})
 }
 
@@ -968,11 +1066,20 @@ func (s *State) sidebarSubpages(c *ui.Context) {
 	tk := lobetheme.TokensOf(c)
 	ui.Column(c).Key(s.railTab()).FillWidth().Transition(motion.Subpage).Padding(0, 10, 0, 10).Children(func() {
 		for _, group := range navGroups(s.railTab()) {
+			visible := make([]Page, 0, len(group.pages))
+			for _, p := range group.pages {
+				if s.pageVisible(p) {
+					visible = append(visible, p)
+				}
+			}
+			if len(visible) == 0 {
+				continue
+			}
 			if group.key != "" {
 				ui.Text(c, strings.ToUpper(s.tr(group.key))).FontSize(7.5).LetterSpacing(1.8).Font(monoFont).
 					TextColor(tk.TextTertiary).Padding(7, 10, 2, 10).SingleLine()
 			}
-			for _, p := range group.pages {
+			for _, p := range visible {
 				s.sidebarSubRow(c, p)
 			}
 		}
@@ -1017,7 +1124,7 @@ func (s *State) sidebarFooter(c *ui.Context) {
 		ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
 			mark := ui.Box(c).Size(14, 14).Shrink(0)
 			mark.Draw(func(p *ui.Painter, r ui.Rect) { drawGrassMark(p, r, tk.Primary) })
-			ui.Text(c, brandName+" v0.1.0").FontSize(7.5).LetterSpacing(1).Font(monoFont).
+			ui.Text(c, brandName+" "+s.versionText()).FontSize(7.5).LetterSpacing(1).Font(monoFont).
 				TextColor(tk.TextTertiary).SingleLine()
 		})
 	})
@@ -1121,6 +1228,18 @@ func (s *State) pageContent(c *ui.Context) {
 // tr 是取文案的简写。
 func (s *State) tr(key i18n.Key) string { return s.Tr.T(key) }
 
+// versionText 返回带 v 前缀的版本号；未注入版本时显示 dev。
+func (s *State) versionText() string {
+	v := s.Version
+	if v == "" {
+		v = "dev"
+	}
+	if v[0] == 'v' || v[0] == 'V' {
+		return v
+	}
+	return "v" + v
+}
+
 // firstRune 返回字符串首字符，用于头像占位。
 func firstRune(s string) string {
 	for _, r := range s {
@@ -1146,6 +1265,15 @@ func (s *State) Run() error {
 			s.Theme.ApplyWindow(&opts)
 		}
 		s.win = mygo.NewWindow(opts)
+		s.win.OnFileDrop(func(e *mygo.FileDropEvent) {
+			if e == nil || len(e.Paths) == 0 {
+				return
+			}
+			select {
+			case s.drops <- append([]string(nil), e.Paths...):
+			default:
+			}
+		})
 	})
 	return mygo.App.Run()
 }

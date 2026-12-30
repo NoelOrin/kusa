@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/NoelOrin/kusa/internal/event"
@@ -17,6 +18,7 @@ type CompQuery struct {
 	Search      string
 	GameVersion string
 	Loader      string
+	Categories  []string
 	Sort        string
 	Page        int
 	PageSize    int
@@ -24,25 +26,36 @@ type CompQuery struct {
 
 // VersionOptionView 是游戏版本下拉选项。
 type VersionOptionView struct {
-	ID   string
-	Type string
+	ID          string
+	Type        string
+	URL         string
+	ReleaseTime string
 }
 
 // LoaderVersionView 是加载器版本下拉选项。
 type LoaderVersionView struct {
 	Version     string
 	ReleaseType string
+	// RequiredForgeVersion / RequiredNeoForgeVersion 仅 OptiFine 条目使用，用于安装配置的兼容性提示。
+	RequiredForgeVersion    string
+	RequiredNeoForgeVersion string
 }
 
 // CompProjectView 是资源项目摘要。
 type CompProjectView struct {
-	Source    string
-	ID        string
-	Slug      string
-	Title     string
-	Summary   string
-	Downloads int64
-	Favorite  bool
+	Source string
+	ID     string
+	// ProjectType 是资源类型（mod / modpack / resourcepack / shader / datapack / world）。
+	ProjectType string
+	Slug        string
+	Title       string
+	Summary     string
+	IconURL     string
+	Categories  []string
+	Downloads   int64
+	UpdatedAt   int64
+	Favorite    bool
+	Group       string
 }
 
 // CompFileView 是资源项目文件摘要。
@@ -51,9 +64,24 @@ type CompFileView struct {
 	ID           string
 	Name         string
 	Version      string
+	ReleaseType  string
 	GameVersions []string
 	Loaders      []string
 	Size         int64
+	PublishedAt  int64
+}
+
+// ModUpdateView 是一个实例模组的更新检查结果。
+type ModUpdateView struct {
+	FileName         string
+	Matched          bool
+	Source           string
+	ProjectID        string
+	ProjectTitle     string
+	InstalledVersion string
+	LatestVersion    string
+	LatestFileID     string
+	HasUpdate        bool
 }
 
 // AccountView 是账号公开信息。
@@ -97,20 +125,29 @@ type ModView struct {
 
 // InstanceSettingsView 是实例设置的可读快照。
 type InstanceSettingsView struct {
-	Name           string
-	VersionID      string
-	Dir            string
-	Isolated       bool
-	MemoryMode     string
-	MemoryMB       int
-	JavaPath       string
-	GPUPreference  string
-	ExtraJVM       string
-	ExtraGame      string
-	WindowWidth    int
-	WindowHeight   int
-	Fullscreen     string
-	AutoJoinServer string
+	Name                 string
+	VersionID            string
+	Dir                  string
+	Isolated             bool
+	MemoryMode           string
+	MemoryMB             int
+	JavaPath             string
+	GPUPreference        string
+	ExtraJVM             string
+	ExtraGame            string
+	WindowWidth          int
+	WindowHeight         int
+	Fullscreen           string
+	AutoJoinServer       string
+	MemoryInitialMB      int
+	LockMemory           string
+	CustomInfo           string
+	PreLaunchCommand     string
+	PreLaunchWait        string
+	ProcessPriority      string
+	IPStack              string
+	WindowTitle          string
+	DisableCrashAnalysis string
 }
 
 // 实例全屏覆盖的取值：空表示继承全局默认。
@@ -122,23 +159,32 @@ const (
 
 // InstanceSettingsDraft 是实例设置的可编辑草稿。
 type InstanceSettingsDraft struct {
-	Name           string
-	VersionID      string
-	Dir            string
-	ModsDir        string
-	Isolated       bool
-	MemoryMode     string
-	MemoryMB       float64
-	JavaPath       string
-	GPUPreference  string
-	ExtraJVM       string
-	ExtraGame      string
-	WindowWidth    float64
-	WindowHeight   float64
-	Fullscreen     string
-	AutoJoinServer string
-	NewName        string
-	CopyName       string
+	Name                 string
+	VersionID            string
+	Dir                  string
+	ModsDir              string
+	Isolated             bool
+	MemoryMode           string
+	MemoryMB             float64
+	JavaPath             string
+	GPUPreference        string
+	ExtraJVM             string
+	ExtraGame            string
+	WindowWidth          float64
+	WindowHeight         float64
+	Fullscreen           string
+	AutoJoinServer       string
+	MemoryInitialMB      float64
+	LockMemory           string
+	CustomInfo           string
+	PreLaunchCommand     string
+	PreLaunchWait        string
+	ProcessPriority      string
+	IPStack              string
+	WindowTitle          string
+	DisableCrashAnalysis string
+	NewName              string
+	CopyName             string
 }
 
 // draftFromInstance 把实例快照转成设置草稿。
@@ -162,8 +208,12 @@ func draftFromInstance(v InstanceView) InstanceSettingsDraft {
 		MemoryMode: mode, MemoryMB: float64(mb), JavaPath: v.JavaPath, GPUPreference: v.GPUPreference,
 		ExtraJVM: v.ExtraJVM, ExtraGame: v.ExtraGame,
 		WindowWidth: float64(v.WindowWidth), WindowHeight: float64(v.WindowHeight), Fullscreen: v.Fullscreen,
-		AutoJoinServer: v.AutoJoinServer,
-		NewName:        v.Name,
+		AutoJoinServer:  v.AutoJoinServer,
+		MemoryInitialMB: float64(v.MemoryInitialMB), LockMemory: v.LockMemory, CustomInfo: v.CustomInfo,
+		PreLaunchCommand: v.PreLaunchCommand, PreLaunchWait: v.PreLaunchWait,
+		ProcessPriority: v.ProcessPriority, IPStack: v.IPStack, WindowTitle: v.WindowTitle,
+		DisableCrashAnalysis: v.DisableCrashAnalysis,
+		NewName:              v.Name,
 	}
 }
 
@@ -174,7 +224,11 @@ func (d InstanceSettingsDraft) View() InstanceSettingsView {
 		MemoryMode: d.MemoryMode, MemoryMB: int(d.MemoryMB + 0.5), JavaPath: d.JavaPath, GPUPreference: d.GPUPreference,
 		ExtraJVM: d.ExtraJVM, ExtraGame: d.ExtraGame,
 		WindowWidth: int(d.WindowWidth + 0.5), WindowHeight: int(d.WindowHeight + 0.5), Fullscreen: d.Fullscreen,
-		AutoJoinServer: d.AutoJoinServer,
+		AutoJoinServer:  d.AutoJoinServer,
+		MemoryInitialMB: int(d.MemoryInitialMB + 0.5), LockMemory: d.LockMemory, CustomInfo: d.CustomInfo,
+		PreLaunchCommand: d.PreLaunchCommand, PreLaunchWait: d.PreLaunchWait,
+		ProcessPriority: d.ProcessPriority, IPStack: d.IPStack, WindowTitle: d.WindowTitle,
+		DisableCrashAnalysis: d.DisableCrashAnalysis,
 	}
 }
 
@@ -265,6 +319,26 @@ func (s *State) finishAsync(res asyncResult) {
 
 // refreshLiveState 每帧刷新只读实时状态（任务快照、首次账号加载）。
 func (s *State) refreshLiveState() {
+	if s.Commands.ListSessions != nil {
+		s.Sessions = s.Commands.ListSessions()
+	}
+	s.applyLauncherVisibility()
+	if s.win != nil {
+		wantResizable := !s.Settings.LockWindowSize
+		if s.win.IsResizable() != wantResizable {
+			s.win.SetResizable(wantResizable)
+		}
+	}
+	if s.Settings.MaxLogLines != s.LogMaxLines {
+		s.LogMaxLines = s.Settings.MaxLogLines
+	}
+	if s.logs != nil && s.logs.Limit() != s.LogMaxLines {
+		s.logs.Resize(s.LogMaxLines)
+	}
+	if s.logMaxSeen != s.LogMaxLines {
+		s.LogMaxDraft = float64(s.LogMaxLines)
+		s.logMaxSeen = s.LogMaxLines
+	}
 	if s.Commands.SnapshotTasks != nil {
 		s.Tasks = s.Commands.SnapshotTasks()
 	}
@@ -397,6 +471,16 @@ func (s *State) setActiveAccount(id string) {
 
 // logoutAccount 注销账号并重新加载列表。
 func (s *State) logoutAccount(id string) {
+	s.askConfirm(ConfirmDialog{
+		Title:        s.tr(i18n.ModalLogoutTitle),
+		Body:         fmt.Sprintf(s.tr(i18n.ModalLogoutBody), id),
+		ConfirmLabel: s.tr(i18n.AccountLogout),
+		OnConfirm:    func() { s.doLogoutAccount(id) },
+	})
+}
+
+// doLogoutAccount 执行已确认的注销动作。
+func (s *State) doLogoutAccount(id string) {
 	s.invoke(func(ctx context.Context) error {
 		if s.Commands.LogoutAccount == nil {
 			return errActionUnavailable
@@ -530,8 +614,9 @@ func (s *State) searchComp() {
 	q := CompQuery{
 		Source: source, ProjectType: projectType,
 		Search: strings.TrimSpace(s.CompSearch), GameVersion: strings.TrimSpace(s.CompVersion),
-		Loader: strings.TrimSpace(s.CompLoader),
-		Sort:   sort, Page: page, PageSize: compPageSize,
+		Loader:     strings.TrimSpace(s.CompLoader),
+		Categories: s.compSelectedCategories(projectType),
+		Sort:       sort, Page: page, PageSize: compPageSize,
 	}
 	s.CompSearching = true
 	var projects []CompProjectView
@@ -621,10 +706,10 @@ func (s *State) retryMinecraftVersions() {
 
 // loaderVersionsKey 返回当前安装草稿需要的加载器版本请求键；空表示不需要加载。
 func (s *State) loaderVersionsKey() string {
-	loaderID := strings.TrimSpace(s.Download.LoaderID)
-	if id, fixed := downloadLoaderID(s.Page); fixed {
-		loaderID = id
+	if s.Page != PageDownloadInstall {
+		return ""
 	}
+	loaderID := strings.TrimSpace(s.installLoaderOpen)
 	if loaderID == "" || loaderID == "vanilla" {
 		return ""
 	}
@@ -677,6 +762,53 @@ func (s *State) retryLoaderVersions() {
 	s.ensureLoaderVersions()
 }
 
+// addonFilesKeyFor 返回附加组件文件列表的请求键。
+func (s *State) addonFilesKeyFor(kind string) string {
+	return kind + "@" + strings.TrimSpace(s.Download.VersionID)
+}
+
+// ensureAddonFiles 首次展开附加组件卡片时异步加载其可选文件。
+func (s *State) ensureAddonFiles() {
+	if s.installAddonOpen == "" || s.Commands.ListInstallAddonFiles == nil {
+		return
+	}
+	key := s.addonFilesKeyFor(s.installAddonOpen)
+	if s.addonFilesKey == key || s.addonFilesLoading || s.addonFilesErr != "" {
+		return
+	}
+	kind, gameVersion := s.installAddonOpen, strings.TrimSpace(s.Download.VersionID)
+	s.addonFilesKey = key
+	s.addonFilesLoading = true
+	s.addonFilesErr = ""
+	s.addonFiles = nil
+	var files []InstallAddonFileView
+	s.spawn(func(ctx context.Context) error {
+		var err error
+		files, err = s.Commands.ListInstallAddonFiles(ctx, kind, gameVersion)
+		return err
+	}, func(err error) {
+		if s.addonFilesKey != key {
+			return
+		}
+		s.addonFilesLoading = false
+		if err != nil {
+			s.addonFilesErr = err.Error()
+			return
+		}
+		s.addonFiles = files
+	})
+}
+
+// retryAddonFiles 在附加组件文件加载失败后重试。
+func (s *State) retryAddonFiles() {
+	if s.addonFilesLoading {
+		return
+	}
+	s.addonFilesKey = ""
+	s.addonFilesErr = ""
+	s.ensureAddonFiles()
+}
+
 // loadCompFiles 加载选中项目的文件列表。
 func (s *State) loadCompFiles(source, projectID string) {
 	if s.Commands.CompFiles == nil {
@@ -720,6 +852,11 @@ func (s *State) loadCompFavorites() {
 			return
 		}
 		s.CompFavorites = favs
+		targets := make([]string, len(favs))
+		for i := range favs {
+			targets[i] = favs[i].Group
+		}
+		s.CompFavoriteMoveTargets = targets
 		s.compFavoritesLoaded = true
 	})
 }
@@ -751,14 +888,13 @@ func (s *State) installComp(file CompFileView, projectType string) {
 	}
 	target := s.SelectedInstance
 	gameVersion := ""
-	if inst, ok := s.selectedInstanceView(); ok {
-		gameVersion = inst.VersionID
-	}
 	loader := ""
-	if strings.TrimSpace(s.CompLoader) != "" {
-		loader = strings.TrimSpace(s.CompLoader)
-	} else if s.Download.LoaderID != "" {
-		loader = s.Download.LoaderID
+	if inst, ok := s.selectedInstanceView(); ok {
+		gameVersion = inst.GameVersion
+		if gameVersion == "" {
+			gameVersion = inst.VersionID
+		}
+		loader = instanceLoaderID(inst.VersionID)
 	}
 	s.spawn(func(ctx context.Context) error {
 		if s.Commands.InstallComp == nil {
@@ -813,18 +949,21 @@ func (s *State) deleteInstance() {
 	if name == "" {
 		return
 	}
-	s.invoke(func(ctx context.Context) error {
+	var trash func(context.Context) error
+	if s.Commands.TrashInstance != nil {
+		trash = func(ctx context.Context) error { return s.Commands.TrashInstance(ctx, name) }
+	}
+	permanent := func(ctx context.Context) error {
 		if s.Commands.DeleteInstance == nil {
 			return errActionUnavailable
 		}
-		if err := s.Commands.DeleteInstance(ctx, name); err != nil {
-			return err
-		}
+		return s.Commands.DeleteInstance(ctx, name)
+	}
+	s.confirmTrash(name, trash, permanent, func() {
 		s.SelectedInstance = ""
 		s.instanceSettingsSeen = InstanceView{}
 		s.instanceModsFor = ""
 		s.Back()
-		return nil
 	})
 }
 

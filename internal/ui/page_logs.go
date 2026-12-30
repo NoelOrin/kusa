@@ -30,6 +30,8 @@ func (s *State) viewLogContent(c *ui.Context) {
 				Placeholder: s.tr(i18n.LogsFilterPlaceholder),
 			})
 		})
+		s.logLevelChips(c)
+		s.logMaxLinesRow(c)
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.End).Children(func() {
 			ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
 				uiLabel(c, s.tr(i18n.LogsExportPath))
@@ -47,6 +49,10 @@ func (s *State) viewLogContent(c *ui.Context) {
 			}
 		})
 	})
+
+	if s.Page == PageLogs {
+		s.sessionsCard(c)
+	}
 
 	uiCard(c, s.tr(i18n.LaunchLogTitle), func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
@@ -97,14 +103,36 @@ func (s *State) viewLogContent(c *ui.Context) {
 
 // filteredLogs 返回按关键字过滤后的日志副本；日志缓冲为空时退回最近日志快照。
 func (s *State) filteredLogs() []LogLine {
+	var all []LogLine
 	if s.LogPaused {
-		return filterLogLines(s.pausedLogs, s.LogFilter)
+		all = append([]LogLine(nil), s.pausedLogs...)
+	} else {
+		all = s.logs.Lines()
+		if len(all) == 0 && len(s.RecentLog) > 0 {
+			all = append([]LogLine(nil), s.RecentLog...)
+		}
 	}
-	all := s.logs.Lines()
-	if len(all) == 0 && len(s.RecentLog) > 0 {
-		all = append([]LogLine(nil), s.RecentLog...)
+	return filterLogLinesByLevel(all, s.LogFilter, s.LogLevels)
+}
+
+// filterLogLinesByLevel 先按关键词/实例过滤，再按启用的日志级别过滤。
+// levels 为空表示不过滤级别；Level 为空的行按 INFO 处理。
+func filterLogLinesByLevel(all []LogLine, keyword string, levels map[string]bool) []LogLine {
+	out := filterLogLines(all, keyword)
+	if len(levels) == 0 {
+		return out
 	}
-	return filterLogLines(all, s.LogFilter)
+	kept := out[:0]
+	for _, line := range out {
+		level := strings.ToUpper(strings.TrimSpace(line.Level))
+		if level == "" {
+			level = "INFO"
+		}
+		if levels[level] {
+			kept = append(kept, line)
+		}
+	}
+	return kept
 }
 
 func filterLogLines(all []LogLine, keyword string) []LogLine {

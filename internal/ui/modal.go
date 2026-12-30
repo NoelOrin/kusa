@@ -1,0 +1,145 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
+
+	"github.com/NoelOrin/kusa/internal/platform"
+	"github.com/NoelOrin/kusa/internal/ui/i18n"
+)
+
+// ConfirmDialog 是一个窗内确认弹窗的只读快照与确认动作。
+type ConfirmDialog struct {
+	// Title 是弹窗标题。
+	Title string
+	// Body 是弹窗正文。
+	Body string
+	// ConfirmLabel 是主按钮文案。
+	ConfirmLabel string
+	// CancelLabel 是取消按钮文案；空时使用通用取消文案。
+	CancelLabel string
+	// OnConfirm 在用户确认后、弹窗关闭后调用。
+	OnConfirm func()
+}
+
+// askConfirm 打开一个确认弹窗。
+func (s *State) askConfirm(d ConfirmDialog) {
+	if d.CancelLabel == "" {
+		d.CancelLabel = s.tr(i18n.ActionCancel)
+	}
+	if d.ConfirmLabel == "" {
+		d.ConfirmLabel = s.tr(i18n.ModalConfirm)
+	}
+	s.confirm = &d
+	s.confirmOpen = true
+}
+
+// confirmAccept 模拟用户点击确认按钮；供测试与键盘快捷键复用。
+func (s *State) confirmAccept() bool {
+	if s.confirm == nil || !s.confirmOpen {
+		return false
+	}
+	d := s.confirm
+	s.confirm = nil
+	s.confirmOpen = false
+	if d.OnConfirm != nil {
+		d.OnConfirm()
+	}
+	return true
+}
+
+// confirmCancel 关闭确认弹窗而不执行动作。
+func (s *State) confirmCancel() bool {
+	if s.confirm == nil || !s.confirmOpen {
+		return false
+	}
+	s.confirm = nil
+	s.confirmOpen = false
+	return true
+}
+
+// viewConfirm 在当前帧渲染确认弹窗；Esc、点遮罩或取消按钮只关闭弹窗。
+func (s *State) viewConfirm(c *ui.Context) {
+	if s.confirm == nil {
+		return
+	}
+	d := s.confirm
+	if !s.confirmOpen {
+		s.confirm = nil
+		return
+	}
+	tk := lobetheme.TokensOf(c)
+	ok := feedback.Modal(c, &s.confirmOpen, feedback.ModalProps{
+		Title:      d.Title,
+		OkText:     d.ConfirmLabel,
+		CancelText: d.CancelLabel,
+		Width:      420,
+	}, func() {
+		ui.Text(c, d.Body).FontSize(12.5).LineHeight(1.7).TextColor(tk.TextSecondary)
+	})
+	switch {
+	case ok:
+		s.confirm = nil
+		s.confirmOpen = false
+		if d.OnConfirm != nil {
+			d.OnConfirm()
+		}
+	case !s.confirmOpen:
+		s.confirm = nil
+	}
+}
+
+// confirmTrash 删除前确认：优先移到回收站；平台不支持（或未注入回收站命令）时
+// 再弹出二次确认，确认后才永久删除。subject 用于正文中的对象名称。
+func (s *State) confirmTrash(subject string, trash, permanent func(context.Context) error, onSuccess func()) {
+	permanentConfirm := func() {
+		s.askConfirm(ConfirmDialog{
+			Title:        s.tr(i18n.ModalPermanentTitle),
+			Body:         fmt.Sprintf(s.tr(i18n.ModalPermanentBody), subject),
+			ConfirmLabel: s.tr(i18n.ModalPermanentDelete),
+			OnConfirm: func() {
+				if permanent == nil {
+					s.LastError = s.tr(i18n.ErrorActionUnavailable)
+					return
+				}
+				if err := permanent(context.Background()); err != nil {
+					s.LastError = err.Error()
+					return
+				}
+				s.LastError = ""
+				if onSuccess != nil {
+					onSuccess()
+				}
+			},
+		})
+	}
+	if trash == nil {
+		permanentConfirm()
+		return
+	}
+	s.askConfirm(ConfirmDialog{
+		Title:        s.tr(i18n.ModalDeleteTitle),
+		Body:         fmt.Sprintf(s.tr(i18n.ModalTrashBody), subject),
+		ConfirmLabel: s.tr(i18n.ModalTrash),
+		OnConfirm: func() {
+			err := trash(context.Background())
+			if err == nil {
+				s.LastError = ""
+				if onSuccess != nil {
+					onSuccess()
+				}
+				return
+			}
+			if errors.Is(err, platform.ErrUnsupported) {
+				permanentConfirm()
+				return
+			}
+			s.LastError = err.Error()
+		},
+	})
+}

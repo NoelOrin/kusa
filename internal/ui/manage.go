@@ -43,16 +43,19 @@ func (s *State) deleteMod(mod ModView) {
 	if name == "" {
 		return
 	}
-	s.invoke(func(ctx context.Context) error {
+	var trash func(context.Context) error
+	if s.Commands.TrashMod != nil {
+		trash = func(ctx context.Context) error { return s.Commands.TrashMod(ctx, name, mod.FileName) }
+	}
+	permanent := func(ctx context.Context) error {
 		if s.Commands.DeleteMod == nil {
 			return errActionUnavailable
 		}
-		if err := s.Commands.DeleteMod(ctx, name, mod.FileName); err != nil {
-			return err
-		}
+		return s.Commands.DeleteMod(ctx, name, mod.FileName)
+	}
+	s.confirmTrash(mod.FileName, trash, permanent, func() {
 		s.instanceModsFor = ""
 		s.loadInstanceMods()
-		return nil
 	})
 }
 
@@ -70,13 +73,17 @@ func (s *State) deleteSave(id string) {
 	if name == "" {
 		return
 	}
-	s.invoke(func(ctx context.Context) error {
+	var trash func(context.Context) error
+	if s.Commands.TrashSave != nil {
+		trash = func(ctx context.Context) error { return s.Commands.TrashSave(ctx, name, id) }
+	}
+	permanent := func(ctx context.Context) error {
 		if s.Commands.DeleteSave == nil {
 			return errActionUnavailable
 		}
-		if err := s.Commands.DeleteSave(ctx, name, id); err != nil {
-			return err
-		}
+		return s.Commands.DeleteSave(ctx, name, id)
+	}
+	s.confirmTrash(id, trash, permanent, func() {
 		kept := s.Saves[:0]
 		for _, save := range s.Saves {
 			if save.ID != id {
@@ -84,7 +91,6 @@ func (s *State) deleteSave(id string) {
 			}
 		}
 		s.Saves = kept
-		return nil
 	})
 }
 
@@ -265,7 +271,9 @@ func (s *State) importInstance() {
 				if err := s.Commands.RefreshInstances(ctx); err != nil {
 					return err
 				}
-				s.SelectedInstance = imported
+				if s.Settings.AutoSelectInstance {
+					s.SelectedInstance = imported
+				}
 				return nil
 			})
 		})

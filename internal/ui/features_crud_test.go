@@ -207,6 +207,9 @@ func TestModsImportDeleteAndOpenDir(t *testing.T) {
 		return nil
 	}
 	s.deleteMod(ModView{FileName: "a.jar"})
+	if !s.confirmAccept() {
+		t.Fatal("删除 Mod 应先弹出确认弹窗")
+	}
 	waitUI(t, s, func() bool { return getCalls >= 2 })
 	if deletedInstance != "survival" || deletedFile != "a.jar" {
 		t.Fatalf("DeleteMod 参数 = %q/%q", deletedInstance, deletedFile)
@@ -249,6 +252,9 @@ func TestSaveDeleteAndExportActions(t *testing.T) {
 		return nil
 	}
 	s.deleteSave("World")
+	if !s.confirmAccept() {
+		t.Fatal("删除存档应先弹出确认弹窗")
+	}
 	if deleteInstance != "survival" || deleteID != "World" {
 		t.Fatalf("DeleteSave 参数 = %q/%q", deleteInstance, deleteID)
 	}

@@ -1,12 +1,15 @@
 package ui
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"github.com/NoelOrin/kusa/internal/mc/launch/analysis"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 )
 
@@ -23,7 +26,7 @@ func (s *State) viewCrash(c *ui.Context) {
 		crash := crash
 		uiCard(c, s.tr(i18n.NavCrash), func() {
 			s.detailRow(c, i18n.CrashInstance, crash.Instance)
-			s.detailRow(c, i18n.CrashAt, formatCrashTime(crash.At))
+			s.detailRow(c, i18n.CrashAt, s.formatDateTime(time.Unix(crash.At, 0)))
 			if crash.Cause != "" && crash.Cause != "unknown" {
 				if title, ok := crashCauseTitleKey(crash.Cause); ok {
 					s.detailRow(c, i18n.CrashCategory, s.tr(title))
@@ -46,6 +49,10 @@ func (s *State) viewCrash(c *ui.Context) {
 				})
 			}
 			ui.Row(c).FillWidth().Gap(10).Children(func() {
+				exportBtn := uiButtonSecondary(c, s.tr(i18n.ActionExportCrash))
+				if exportBtn.Clicked() {
+					s.exportCrash(crash)
+				}
 				if crash.LogPath != "" {
 					btn := uiButtonSecondary(c, s.tr(i18n.ActionReveal))
 					if btn.Clicked() {
@@ -65,50 +72,47 @@ func (s *State) viewCrash(c *ui.Context) {
 }
 
 func crashCauseTitleKey(cause string) (i18n.Key, bool) {
-	switch cause {
-	case "out_of_memory":
-		return i18n.CrashCauseOutOfMemory, true
-	case "unsupported_class_version":
-		return i18n.CrashCauseJavaVersion, true
-	case "missing_library":
-		return i18n.CrashCauseMissingLibrary, true
-	case "native_library":
-		return i18n.CrashCauseNativeLibrary, true
-	case "mod_conflict":
-		return i18n.CrashCauseModConflict, true
-	case "auth_expired":
-		return i18n.CrashCauseAuth, true
-	case "corrupt_world":
-		return i18n.CrashCauseWorld, true
+	if !analysis.Known(analysis.Cause(cause)) {
+		return "", false
 	}
-	return "", false
+	return i18n.CrashCauseKey(cause), true
 }
 
 func crashAdviceKey(cause string) (i18n.Key, bool) {
-	switch cause {
-	case "out_of_memory":
-		return i18n.CrashAdviceOutOfMemory, true
-	case "unsupported_class_version":
-		return i18n.CrashAdviceJavaVersion, true
-	case "missing_library":
-		return i18n.CrashAdviceMissingLibrary, true
-	case "native_library":
-		return i18n.CrashAdviceNativeLibrary, true
-	case "mod_conflict":
-		return i18n.CrashAdviceModConflict, true
-	case "auth_expired":
-		return i18n.CrashAdviceAuth, true
-	case "corrupt_world":
-		return i18n.CrashAdviceWorld, true
-	default:
-		return i18n.CrashAdviceUnknown, true
+	if cause == "" {
+		return "", false
 	}
+	return i18n.CrashAdviceKey(analysis.AdviceFor(analysis.Cause(cause))), true
+}
+
+// exportCrash 选择保存路径并导出崩溃报告（.zip 结尾会同时打包日志摘录）。
+func (s *State) exportCrash(crash CrashView) {
+	s.invoke(func(ctx context.Context) error {
+		if s.Commands.SelectSavePath == nil {
+			return errActionUnavailable
+		}
+		defaultName := fmt.Sprintf("crash-%s-%d.txt", crash.Instance, crash.At)
+		dest, err := s.Commands.SelectSavePath(ctx, defaultName)
+		if err != nil || dest == "" {
+			return err
+		}
+		s.spawn(func(ctx context.Context) error {
+			if s.Commands.ExportCrashReport == nil {
+				return errActionUnavailable
+			}
+			return s.Commands.ExportCrashReport(ctx, CrashReportRequest{
+				Instance: crash.Instance, Reason: crash.Reason, At: crash.At,
+				Cause: crash.Cause, Evidence: append([]string(nil), crash.Evidence...), LogPath: crash.LogPath,
+			}, dest)
+		}, nil)
+		return nil
+	})
 }
 
 func crashReportText(s *State, crash CrashView) string {
 	lines := []string{
 		s.tr(i18n.CrashInstance) + ": " + crash.Instance,
-		s.tr(i18n.CrashAt) + ": " + formatCrashTime(crash.At),
+		s.tr(i18n.CrashAt) + ": " + s.formatDateTime(time.Unix(crash.At, 0)),
 		s.tr(i18n.CrashReason) + ": " + crash.Reason,
 	}
 	if advice, ok := crashAdviceKey(crash.Cause); ok {
@@ -122,9 +126,4 @@ func crashReportText(s *State, crash CrashView) string {
 		lines = append(lines, crash.Evidence...)
 	}
 	return strings.Join(lines, "\n")
-}
-
-// formatCrashTime 把 Unix 秒时间戳格式化为本地时间文本。
-func formatCrashTime(at int64) string {
-	return time.Unix(at, 0).Format("2006-01-02 15:04:05")
 }

@@ -47,7 +47,10 @@ func (m *Manager) Export(ctx context.Context, name, dest string, opts ExportOpti
 	if _, err := m.Get(ctx, name); err != nil {
 		return err
 	}
-	instanceDir := filepath.Join(m.InstancesRoot, name)
+	instanceDir, err := m.Dir(name)
+	if err != nil {
+		return err
+	}
 
 	entries, err := collectExportEntries(instanceDir, opts)
 	if err != nil {
