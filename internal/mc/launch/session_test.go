@@ -196,8 +196,13 @@ func TestSessionPublishesOutputAndExit(t *testing.T) {
 	if outputs[0].Seq != 1 || outputs[1].Seq != 2 {
 		t.Fatalf("Seq 不递增: %+v", outputs)
 	}
-	if !strings.Contains(outputs[0].Line, "hello from fake") {
-		t.Fatalf("output0 = %+v", outputs[0])
+	// stdout 与 stderr 分属两条管道，先后顺序由调度决定，不假设哪一行先到；
+	// 只要求两行都发布且序号递增（上面已校验）。
+	joined := outputs[0].Line + "\n" + outputs[1].Line
+	for _, want := range []string{"hello from fake", "java.lang.OutOfMemoryError: Java heap space"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("缺少 %q: %s", want, joined)
+		}
 	}
 	if len(exits) != 1 {
 		t.Fatalf("exits = %+v", exits)
