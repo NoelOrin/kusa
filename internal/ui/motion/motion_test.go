@@ -2,6 +2,7 @@ package motion
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -31,9 +32,7 @@ func TestTokensAreNonLinear(t *testing.T) {
 }
 
 func TestKeyframeSequencesAllUseEasing(t *testing.T) {
-	for name, frames := range map[string][]ui.Keyframe{
-		"ThemeWave": ThemeWave(), "ThemeSweep": ThemeSweep(), "CardWobble": CardWobble(),
-	} {
+	for name, frames := range map[string][]ui.Keyframe{"ThemeFlash": ThemeFlash()} {
 		if len(frames) < 2 {
 			t.Fatalf("%s 至少需要两帧", name)
 		}
@@ -57,25 +56,59 @@ func TestTabSpringSettlesQuicklyWithoutOscillating(t *testing.T) {
 	}
 }
 
-func TestSweepGeometry(t *testing.T) {
-	rad, alpha := Sweep(0, 100)
-	if rad != 24 || alpha != 0.88 {
-		t.Fatalf("progress=0: rad=%v alpha=%v", rad, alpha)
+func TestThemeFlashKeyframesFillThenHoldThenFade(t *testing.T) {
+	frames := ThemeFlash()
+	if frames[0].At != 0 || frames[0].Value != 0 {
+		t.Fatalf("首帧应为满窗旧主色（进度 0）: %+v", frames[0])
 	}
-	rad, alpha = Sweep(0.3, 100)
-	if rad != 94 || alpha != 0.88 {
-		t.Fatalf("progress=0.3: rad=%v alpha=%v", rad, alpha)
+	if frames[len(frames)-1].Value != 1 {
+		t.Fatalf("末帧应为完全淡出（进度 1）: %+v", frames[len(frames)-1])
 	}
-	rad, _ = Sweep(0.6, 100)
-	if rad != 164 {
-		t.Fatalf("progress=0.6: rad=%v", rad)
+	filledAt := frames[1].At
+	if frames[1].Value != 0.6 || filledAt <= 0 {
+		t.Fatalf("第二帧应完成渐变到新主色: %+v", frames[1])
 	}
-	_, alpha = Sweep(0.8, 100)
-	if want := float32(0.88 * (1 - (0.8-0.55)/0.45)); alpha > want+0.001 || alpha < want-0.001 {
-		t.Fatalf("progress=0.8 alpha=%v want=%v", alpha, want)
+	if filledAt < 500*time.Millisecond {
+		t.Fatalf("原色到新色的过渡应明显慢于瞬间切换: %v", filledAt)
 	}
-	if SweepColorT(0) != 0 || SweepColorT(0.6) != 1 {
-		t.Fatal("颜色进度端点错误")
+	if frames[1].Ease == nil || frames[1].Ease(0.5) > 0.2 {
+		t.Fatalf("原色到新色的过渡应为缓入快出：前半程只走少量，实际 %v", frames[1].Ease(0.5))
+	}
+	if frames[2].At != filledAt+ThemeFlashHold || frames[2].Value != 0.6 {
+		t.Fatalf("渐变完成后应停留 %v 再淡出: %+v", ThemeFlashHold, frames[2])
+	}
+	last := frames[len(frames)-1]
+	if hold := frames[2].At; last.At <= hold || last.Ease == nil {
+		t.Fatalf("淡出段应在停留之后并有缓动: %+v", last)
+	}
+	if last.At < 500*time.Millisecond {
+		t.Fatalf("整体时长过短，淡出会显得突兀: %v", last.At)
+	}
+}
+
+func TestFlashColorAndAlpha(t *testing.T) {
+	if got := FlashColorT(0); got != 0 {
+		t.Fatalf("progress=0 颜色进度=%v", got)
+	}
+	if got := FlashColorT(0.3); got != 0.5 {
+		t.Fatalf("progress=0.3 颜色进度应为 0.5，得到 %v", got)
+	}
+	for _, p := range []float32{0.6, 0.654321, 0.8, 1} {
+		if got := FlashColorT(p); got != 1 {
+			t.Fatalf("progress=%v 颜色应已是新主色，得到 %v", p, got)
+		}
+	}
+	if FlashAlpha(0) != 1 {
+		t.Fatalf("progress=0 应为满窗不透明")
+	}
+	if FlashAlpha(0.6) != 1 {
+		t.Fatalf("progress=0.6 仍应为满窗不透明")
+	}
+	if a := FlashAlpha(0.8); a < 0.49 || a > 0.51 {
+		t.Fatalf("progress=0.8 应约为半透明 0.5，得到 %v", a)
+	}
+	if FlashAlpha(1) != 0 {
+		t.Fatalf("progress=1 应完全透明")
 	}
 }
 

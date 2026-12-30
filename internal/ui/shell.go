@@ -9,7 +9,6 @@ package ui
 
 import (
 	"fmt"
-	"math"
 	"runtime"
 	"strings"
 
@@ -30,6 +29,16 @@ type Tab int
 
 // titleBarHeight 是纸面标题栏高度。
 const titleBarHeight = 44
+
+const (
+	// titleBarPadLeft、titleBarPadRight 是标题栏左右内边距；顶层窗口控件与之对齐共用。
+	titleBarPadLeft  = 18
+	titleBarPadRight = 10
+	// trafficLightsWidth 是 macOS 三枚信号灯占位宽度：3×12 + 2×8 间距 + 右侧 14 留白。
+	trafficLightsWidth = 66
+	// titleControlsWidth 是 Windows 三枚窗口按钮占位宽度：3×28 + 2×2 间距。
+	titleControlsWidth = 88
+)
 
 // sidebarWidth 是索引侧栏宽度（含启动页顶部的浓缩启动区）。
 const sidebarWidth = 188
@@ -378,14 +387,15 @@ type State struct {
 	settingsSeen SettingsView
 	// tabHover 是上一帧悬停的一级标签下标；-1 表示没有悬停。
 	tabHover int
-	// themeRun 在主题主色变化时递增，驱动主题切换的伴随动画。
+	// themeRun 在主题主色或明暗模式变化时递增，驱动主题切换的满窗色块过渡。
 	themeRun   uint64
 	lastAccent ui.Color
-	// fromAccent 记录切换前的主色，让补间圆的颜色从旧主色渐变到新主色。
+	// lastDark 记录上一帧的明暗模式；暗色切换即使主色不变也要触发主题过渡。
+	lastDark bool
+	// fromAccent 记录切换前的主色，让色块从旧主色渐变到新主色。
 	fromAccent ui.Color
-	// pointerX、pointerY 记录窗口内最近一次指针位置，补间圆的圆心取点击处。
-	pointerX, pointerY float32
-	pointerTracked     bool
+	// themeFlashActive 表示满窗色块过渡仍在播放；播完即停止构建覆盖层，下一轮重新开始。
+	themeFlashActive bool
 }
 
 // NewState 返回默认界面状态。
@@ -604,9 +614,6 @@ func (s *State) View(c *ui.Context) {
 			drawPaperDots(p, r, tk)
 			drawPaperWatermark(p, r, tk)
 		})
-	if x, y, ok := root.PointerPosition(); ok {
-		s.pointerX, s.pointerY, s.pointerTracked = x, y, true
-	}
 	root.Children(func() {
 		s.viewTitleBar(c)
 		ui.Row(c).Grow(1).Basis(0).AlignItems(ui.Stretch).Children(func() {
@@ -619,8 +626,9 @@ func (s *State) View(c *ui.Context) {
 			s.floatingTasksButton(c)
 		}
 		if s.themeRun > 0 {
-			s.themeWash(c)
+			s.themeFlash(c)
 		}
+		s.windowControls(c)
 	})
 }
 
@@ -631,22 +639,28 @@ func (s *State) applyTheme(c *ui.Context) {
 	}
 }
 
-// beatTheme 在主题主色变化时递增计数，让主题切换伴随一次弹性脉冲动效。
+// beatTheme 在主题主色或明暗模式变化时递增计数，让主题切换（含暗色切换）播放满窗色块过渡。
 func (s *State) beatTheme(tk *lobetheme.Tokens) {
 	if s.lastAccent == (ui.Color{}) {
 		s.lastAccent = tk.Primary
 		s.fromAccent = tk.Primary
+		s.lastDark = tk.Dark
 		return
 	}
-	if s.lastAccent != tk.Primary {
+	if s.lastAccent != tk.Primary || s.lastDark != tk.Dark {
 		s.fromAccent = s.lastAccent
 		s.lastAccent = tk.Primary
+		s.lastDark = tk.Dark
 		s.themeRun++
+		s.themeFlashActive = true
 	}
 }
 
 // pageKey 是页面内容容器的稳定标识：换页时让旧页出场、新页入场。
 type pageKey struct{ page Page }
+
+// themeFlashKey 是主题过渡关键帧的键：按运行编号区分，避免下一次切换从上一次的进度 1 继续。
+type themeFlashKey uint64
 
 // tabLabelKey 返回主标签的文案 key。
 func tabLabelKey(tab Tab) i18n.Key {
@@ -676,11 +690,11 @@ func (s *State) viewTitleBar(c *ui.Context) {
 	darwin := isDarwin
 
 	ui.Row(c).FillWidth().Height(titleBarHeight).DragWindow().
-		Padding(0, 10, 0, 18).Gap(11).AlignItems(ui.Center).Children(func() {
+		Padding(0, titleBarPadRight, 0, titleBarPadLeft).Gap(11).AlignItems(ui.Center).Children(func() {
 		if s.CanBack() {
 			ui.Row(c).Grow(1).Basis(0).AlignItems(ui.Center).Children(func() {
 				if darwin {
-					s.macTrafficLights(c)
+					ui.Box(c).Width(trafficLightsWidth)
 				}
 				btn := uiTitleButton(c, lucide.ArrowLeft(), 28)
 				if btn.Clicked() {
@@ -691,16 +705,16 @@ func (s *State) viewTitleBar(c *ui.Context) {
 			})
 			ui.Row(c).Grow(1).Basis(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 				if !darwin {
-					s.titleControls(c)
+					ui.Box(c).Width(titleControlsWidth)
 				}
 			})
 			return
 		}
 
-		// 左：macOS 信号灯与 kusa wordmark。
+		// 左：macOS 信号灯占位与 kusa wordmark；信号灯由 windowControls 画在最上层。
 		ui.Row(c).Grow(1).Basis(0).AlignItems(ui.Center).Children(func() {
 			if darwin {
-				s.macTrafficLights(c)
+				ui.Box(c).Width(trafficLightsWidth)
 			} else {
 				ui.Box(c).Width(14)
 			}
@@ -719,12 +733,26 @@ func (s *State) viewTitleBar(c *ui.Context) {
 			})
 		})
 
-		// 右：Windows 控件。
+		// 右：Windows 控件占位；按钮由 windowControls 画在最上层。
 		ui.Row(c).Grow(1).Basis(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 			if !darwin {
-				s.titleControls(c)
+				ui.Box(c).Width(titleControlsWidth)
 			}
 		})
+	})
+}
+
+// windowControls 把窗口控件画在根视图最上层：主题切换色块铺在控件下方，
+// macOS 信号灯与 Windows 最小化/最大化/关闭始终可见、可点。
+func (s *State) windowControls(c *ui.Context) {
+	if isDarwin {
+		ui.Row(c).Absolute().Left(titleBarPadLeft).Top((titleBarHeight - 12) / 2).ZIndex(10).Children(func() {
+			s.macTrafficLights(c)
+		})
+		return
+	}
+	ui.Row(c).Absolute().Right(titleBarPadRight).Top((titleBarHeight - 28) / 2).ZIndex(10).Children(func() {
+		s.titleControls(c)
 	})
 }
 
@@ -1025,7 +1053,7 @@ func (s *State) pageHeader(c *ui.Context) {
 
 // pageBody 绘制右侧滚动内容区：页面抬头、错误条与圆角卡片分节；点阵由窗口根视图统一绘制。
 func (s *State) pageBody(c *ui.Context) {
-	scroll := layout.ScrollArea(c, layout.ScrollAreaProps{}, func() {
+	layout.ScrollArea(c, layout.ScrollAreaProps{}, func() {
 		col := ui.Column(c).Key(pageKey{s.Page}).FillWidth().Transition(motion.Page).Padding(16, 26, 14, 24).Gap(10)
 		col.Children(func() {
 			s.pageHeader(c)
@@ -1033,37 +1061,26 @@ func (s *State) pageBody(c *ui.Context) {
 			s.pageContent(c)
 		})
 	}).Fill()
-	if s.themeRun > 0 {
-		// 主题切换时内容区像水面一样下沉再回稳；只由主题主色变化触发。
-		wave := scroll.Keyframes("theme-wave", motion.ThemeWave(), ui.KeyframeOptions{Run: s.themeRun})
-		scroll = scroll.Translate(0, 7*wave)
-	}
 }
 
-// themeWash 绘制主题切换的实心圆圆弧扫过补间：新主色的实心圆以点击处为圆心铺开、
-// 圆弧边界扫过整个窗口，颜色从旧主色渐变到新主色，铺满后淡出露出新主题；
-// 由新元素承载动画、穿透点击，完成即不再绘制。
-func (s *State) themeWash(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
-	blob := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).PassThrough()
-	progress := blob.Keyframes("theme-blob", motion.ThemeSweep(), ui.KeyframeOptions{Run: s.themeRun})
-	if progress >= 1 {
+// themeFlash 绘制主题切换的满窗色块：整个窗口先变为旧主色实心色块，再缓慢渐变到新主色，
+// 停留片刻后淡开露出新主题界面；由覆盖全窗的纯色层承载动画、穿透点击，完成即不再绘制。
+func (s *State) themeFlash(c *ui.Context) {
+	if !s.themeFlashActive {
 		return
 	}
-	ox, oy := s.pointerX, s.pointerY
-	if !s.pointerTracked {
-		ox, oy = 94, 100
+	tk := lobetheme.TokensOf(c)
+	block := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).PassThrough()
+	// 键随运行编号变化：每次切换都新建关键帧序列，从满窗旧主色的进度 0 重播。
+	progress := block.Keyframes(themeFlashKey(s.themeRun), motion.ThemeFlash(), ui.KeyframeOptions{Run: s.themeRun})
+	if progress >= 1 {
+		s.themeFlashActive = false
+		return
 	}
-	blob.Draw(func(p *ui.Painter, r ui.Rect) {
-		cx, cy := r.X+ox, r.Y+oy
-		// 圆心到窗口最远角的距离决定圆的铺满半径，保证从任意点击处都能扫满全窗。
-		dx := max(cx-r.X, r.X+r.W-cx)
-		dy := max(cy-r.Y, r.Y+r.H-cy)
-		maxR := float32(math.Sqrt(float64(dx*dx + dy*dy)))
-		rad, alpha := motion.Sweep(progress, maxR)
-		base := motion.MixColor(s.fromAccent, tk.Primary, motion.SweepColorT(progress))
-		col := ui.RGBA(base.R, base.G, base.B, alpha)
-		p.Fill(ui.Rect{X: cx - rad, Y: cy - rad, W: rad * 2, H: rad * 2}, col, rad)
+	alpha := motion.FlashAlpha(progress)
+	base := motion.MixColor(s.fromAccent, tk.Primary, motion.FlashColorT(progress))
+	block.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(r, ui.RGBA(base.R, base.G, base.B, alpha), 0)
 	})
 }
 

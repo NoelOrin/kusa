@@ -20,11 +20,6 @@ func (s *State) sidebarLaunch(c *ui.Context) {
 		card := ui.Column(c).FillWidth().Background(tk.Primary).Radius(16).
 			Padding(10, 10, 10, 10).Gap(8).Transition(motion.Grow).
 			Shadow(0, 10, 22, -10, tint(tk.Primary, 0.38)).Border(1, tint(fg, 0.14))
-		if s.themeRun > 0 {
-			// 主题切换时启动卡像水滴一样上浮再轻晃回位。
-			phase := card.Keyframes("theme-wobble", motion.CardWobble(), ui.KeyframeOptions{Run: s.themeRun})
-			card = card.Translate(0, -4*phase).Rotate(-1.4 * phase)
-		}
 		card.
 			Draw(func(p *ui.Painter, r ui.Rect) {
 				drawGrassTuft(p, ui.Rect{X: r.X + r.W - 52, Y: r.Y + 2, W: 42, H: 42}, tint(fg, 0.10))

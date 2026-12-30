@@ -1,5 +1,5 @@
 // Package motion 集中 kusa 的界面动效定义：弹簧与缓动 token、按压/悬停液体动效、
-// 关键帧序列与主题切换的扫过参数。页面只引用这里的定义，不自行编写线性动画。
+// 关键帧序列与主题切换的色块过渡。页面只引用这里的定义，不自行编写线性动画。
 package motion
 
 import (
@@ -88,49 +88,37 @@ func Liquid(b ui.Element, rest ui.Pose) ui.Element {
 	return b.AnimatePose(pose, Spring)
 }
 
-// ThemeWave 返回主题切换时内容区下沉回稳的关键帧。
-func ThemeWave() []ui.Keyframe {
+// ThemeFlashHold 是主题色块铺满后、开始淡出前的停留时长。
+const ThemeFlashHold = 70 * time.Millisecond
+
+// ThemeFlash 返回主题切换色块的进度：0 为满窗旧主色，0.6 为满窗新主色，1 为完全淡出。
+// 色块先在 550ms 内缓入快出地由旧主色过渡到新主色（起步缓、后段加速收尾），
+// 停留片刻后再用 350ms 缓入缓出淡开，露出新主题界面。
+func ThemeFlash() []ui.Keyframe {
 	return []ui.Keyframe{
 		{At: 0, Value: 0},
-		{At: 90 * time.Millisecond, Value: 1, Ease: ui.EaseOut},
-		{At: 170 * time.Millisecond, Value: 1, Ease: ui.EaseInOut},
-		{At: 280 * time.Millisecond, Value: -0.28, Ease: ui.EaseInOut},
-		{At: 440 * time.Millisecond, Value: 0, Ease: ui.EaseInOut},
+		{At: 550 * time.Millisecond, Value: 0.6, Ease: ui.EaseIn},
+		{At: 550*time.Millisecond + ThemeFlashHold, Value: 0.6, Ease: ui.EaseInOut},
+		{At: 900*time.Millisecond + ThemeFlashHold, Value: 1, Ease: ui.EaseInOut},
 	}
 }
 
-// ThemeSweep 返回主题切换时实心圆扫过的进度关键帧：快速扫开、末段减速。
-func ThemeSweep() []ui.Keyframe {
-	return []ui.Keyframe{
-		{At: 0, Value: 0},
-		{At: 760 * time.Millisecond, Value: 1, Ease: ui.EaseOut},
-	}
+// FlashColorT 把色块进度换算为新旧主色的混合比例：填充段（0~0.6）线性映射到 0~1，之后保持新主色。
+// 缓动已由 ThemeFlash 的关键帧曲线给出，这里只做区间映射，不再叠加第二层缓动。
+func FlashColorT(progress float32) float32 {
+	return min(progress/0.6, 1)
 }
 
-// CardWobble 返回主题切换时启动卡上浮轻晃的关键帧。
-func CardWobble() []ui.Keyframe {
-	return []ui.Keyframe{
-		{At: 0, Value: 0, Ease: ui.EaseOut},
-		{At: 140 * time.Millisecond, Value: 1, Ease: ui.EaseOut},
-		{At: 300 * time.Millisecond, Value: -0.3, Ease: ui.EaseInOut},
-		{At: 480 * time.Millisecond, Value: 0, Ease: ui.EaseInOut},
+// FlashAlpha 把色块进度换算为不透明度：填充与停留段（≤0.6）满窗不透明，淡出段（0.6~1）线性降到 0。
+// 淡出的缓动同样由关键帧曲线给出。
+func FlashAlpha(progress float32) float32 {
+	if progress <= 0.6 {
+		return 1
 	}
-}
-
-// Sweep 返回主题切换实心圆在给定进度下的半径与不透明度。
-func Sweep(progress, maxR float32) (radius, alpha float32) {
-	grow := min(progress/0.6, 1)
-	radius = 24 + grow*(maxR+40)
-	alpha = 0.88
-	if progress > 0.55 {
-		alpha *= 1 - (progress-0.55)/0.45
+	if progress >= 1 {
+		return 0
 	}
-	return radius, alpha
-}
-
-// SweepColorT 返回扫过时颜色渐变的进度（缓入缓出）。
-func SweepColorT(progress float32) float32 {
-	return ui.EaseInOut(min(progress/0.6, 1))
+	return (1 - progress) / 0.4
 }
 
 // MixColor 按 t 在两个不透明颜色之间插值，用于补间元素的颜色渐变。
