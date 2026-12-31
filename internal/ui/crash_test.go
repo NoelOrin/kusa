@@ -37,6 +37,9 @@ func TestLaunchCrashShowsModalAndNavigates(t *testing.T) {
 	if s.confirm == nil || s.confirm.Title != s.tr(i18n.CrashDialogTitle) {
 		t.Fatalf("崩溃后应弹出崩溃弹窗: %+v", s.confirm)
 	}
+	if s.confirm.Level != NoticeError || s.confirm.Danger {
+		t.Fatalf("崩溃弹窗分级 = %+v", s.confirm)
+	}
 	if !s.confirmAccept() {
 		t.Fatal("确认崩溃弹窗失败")
 	}
@@ -79,6 +82,9 @@ func TestExportCrashCallsCommandWithRequest(t *testing.T) {
 	if got.Instance != "survival" || got.Cause != "out_of_memory" || got.Reason != "oom" || len(got.Evidence) != 1 || got.CrashReportPath != "/logs/crash-1.txt" {
 		t.Fatalf("导出请求 = %+v", got)
 	}
+	if s.confirm.Level != NoticeSuccess {
+		t.Fatalf("导出完成弹窗分级 = %+v", s.confirm)
+	}
 }
 
 func TestCrashDialogQuickActionsCopyAndExport(t *testing.T) {
@@ -101,7 +107,7 @@ func TestCrashDialogQuickActionsCopyAndExport(t *testing.T) {
 	}
 	dialog := s.confirm
 	dialog.Actions[0].OnClick()
-	waitUI(t, s, func() bool { return dialog.Note == s.tr(i18n.CrashCopied) })
+	waitUI(t, s, func() bool { return dialog.Note == s.tr(i18n.NoticeCopied) })
 	dialog.Actions[1].OnClick()
 	waitUI(t, s, func() bool { return strings.Contains(dialog.Note, "/logs/crash.txt") })
 	if copied.Instance != "survival" || copied.CrashReportPath != "/logs/crash-report.txt" {

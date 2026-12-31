@@ -443,7 +443,11 @@ const (
 	ErrorLabel             Key = "error.label"
 	ErrorActionUnavailable Key = "error.actionUnavailable"
 	ErrorThemeApply        Key = "error.themeApply"
-	ErrorOpenUrlCopied     Key = "error.openUrlCopied"
+
+	// 轻提示（toast）文案。
+	NoticeCopied        Key = "notice.copied"
+	NoticeSettingsSaved Key = "notice.settingsSaved"
+	NoticeOpenUrlCopied Key = "notice.openUrlCopied"
 )
 
 // 页面副标题：与页面名组成两行大标题（主句 + 灰色续句）。
@@ -752,7 +756,6 @@ const (
 	CrashDialogBody        Key = "crash.dialog.body"
 	CrashDialogBodyUnknown Key = "crash.dialog.bodyUnknown"
 	CrashDialogAction      Key = "crash.dialog.action"
-	CrashCopied            Key = "crash.copied"
 	CrashExported          Key = "crash.exported"
 	CrashExportDoneTitle   Key = "crash.export.title"
 	CrashReportFile        Key = "crash.reportFile"

@@ -72,8 +72,11 @@ func TestOpenURLFallbackCopiesURL(t *testing.T) {
 	s.Commands.CopyText = func(_ context.Context, text string) error { copied = text; return nil }
 	url := helpLinks()[1].url
 	s.openURL(url)
-	if copied != url || s.LastError != s.tr(i18n.ErrorOpenUrlCopied) {
+	if copied != url || s.LastError != "" {
 		t.Fatalf("fallback copied=%q LastError=%q", copied, s.LastError)
+	}
+	if len(s.toasts) != 1 || s.toasts[0].Level != NoticeWarning || s.toasts[0].Title != s.tr(i18n.NoticeOpenUrlCopied) {
+		t.Fatalf("fallback toasts = %+v", s.toasts)
 	}
 	links := helpLinks()
 	if len(links) != 2 || !strings.HasPrefix(links[0].url, "https://github.com/") {

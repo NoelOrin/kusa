@@ -341,7 +341,11 @@ func (s *State) exportSettings() {
 		if s.Commands.ExportSettings == nil {
 			return errActionUnavailable
 		}
-		return s.Commands.ExportSettings(ctx, dest)
+		if err := s.Commands.ExportSettings(ctx, dest); err != nil {
+			return err
+		}
+		s.toast(NoticeSuccess, s.tr(i18n.SettingsExportConfigSuccess), "")
+		return nil
 	})
 }
 
@@ -359,13 +363,18 @@ func (s *State) importSettings() {
 			Title:        s.tr(i18n.SettingsImportConfigConfirmTitle),
 			Body:         s.tr(i18n.SettingsImportConfigConfirmBody),
 			ConfirmLabel: s.tr(i18n.ModalConfirm),
+			Level:        NoticeWarning,
 			OnConfirm: func() {
 				s.spawn(func(ctx context.Context) error {
 					if s.Commands.ImportSettings == nil {
 						return errActionUnavailable
 					}
 					return s.Commands.ImportSettings(ctx, path)
-				}, nil)
+				}, func(err error) {
+					if err == nil {
+						s.toast(NoticeSuccess, s.tr(i18n.SettingsImportConfigSuccess), "")
+					}
+				})
 			},
 		})
 		return nil

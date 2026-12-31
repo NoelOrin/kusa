@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/layout"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
@@ -233,6 +234,8 @@ func (s *State) View(c *ui.Context) {
 			s.themeFlash(c)
 		}
 		s.viewConfirm(c)
+		s.flushToasts(c)
+		feedback.ToastHost(c, feedback.ToastHostProps{Placement: feedback.ToastBottomRight})
 	})
 }
 

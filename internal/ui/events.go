@@ -168,6 +168,7 @@ func (s *State) applyEvent(env event.Envelope) {
 				Body:         body,
 				ConfirmLabel: s.tr(i18n.CrashDialogAction),
 				CancelLabel:  s.tr(i18n.ActionClose),
+				Level:        NoticeError,
 				Actions:      actions,
 				OnConfirm:    func() { s.Select(PageCrash) },
 			})

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
@@ -31,6 +32,10 @@ type ConfirmDialog struct {
 	ConfirmLabel string
 	// CancelLabel 是取消按钮文案；空时使用通用取消文案。
 	CancelLabel string
+	// Level 是消息分级：决定正文图标的语义色。
+	Level NoticeLevel
+	// Danger 表示确认动作具破坏性（不可逆删除等）：主按钮使用错误色。
+	Danger bool
 	// Note 是正文下方的状态提示（如“已复制”“已导出到 …”）。
 	Note string
 	// Actions 是正文内的次级快捷操作按钮。
@@ -87,13 +92,15 @@ func (s *State) viewConfirm(c *ui.Context) {
 		return
 	}
 	tk := lobetheme.TokensOf(c)
+	confirmed := false
 	ok := feedback.Modal(c, &s.confirmOpen, feedback.ModalProps{
 		Title:      d.Title,
 		OkText:     d.ConfirmLabel,
 		CancelText: d.CancelLabel,
 		Width:      420,
+		NoFooter:   d.Danger,
 	}, func() {
-		ui.Text(c, d.Body).FontSize(12.5).LineHeight(1.7).TextColor(tk.TextSecondary)
+		noticeBody(c, d.Level, d.Body)
 		if d.Note != "" {
 			ui.Text(c, d.Note).FontSize(11.5).TextColor(tk.Primary).LineHeight(1.7)
 		}
@@ -108,7 +115,20 @@ func (s *State) viewConfirm(c *ui.Context) {
 				}
 			})
 		}
+		if d.Danger {
+			ui.Row(c).FillWidth().Gap(8).Justify(ui.End).Margin(12, 0, 0, 0).Children(func() {
+				if action.Button(c, d.CancelLabel, action.ButtonProps{}).Clicked() {
+					s.confirmOpen = false
+				}
+				if uiDangerButton(c, d.ConfirmLabel).Clicked() {
+					confirmed = true
+				}
+			})
+		}
 	})
+	if confirmed {
+		ok = true
+	}
 	switch {
 	case ok:
 		s.confirm = nil
@@ -129,6 +149,8 @@ func (s *State) confirmTrash(subject string, trash, permanent func(context.Conte
 			Title:        s.tr(i18n.ModalPermanentTitle),
 			Body:         fmt.Sprintf(s.tr(i18n.ModalPermanentBody), subject),
 			ConfirmLabel: s.tr(i18n.ModalPermanentDelete),
+			Level:        NoticeError,
+			Danger:       true,
 			OnConfirm: func() {
 				if permanent == nil {
 					s.LastError = s.tr(i18n.ErrorActionUnavailable)
@@ -153,6 +175,7 @@ func (s *State) confirmTrash(subject string, trash, permanent func(context.Conte
 		Title:        s.tr(i18n.ModalDeleteTitle),
 		Body:         fmt.Sprintf(s.tr(i18n.ModalTrashBody), subject),
 		ConfirmLabel: s.tr(i18n.ModalTrash),
+		Level:        NoticeWarning,
 		OnConfirm: func() {
 			err := trash(context.Background())
 			if err == nil {

@@ -99,6 +99,7 @@ func (s *State) logoutAccount(id string) {
 		Title:        s.tr(i18n.ModalLogoutTitle),
 		Body:         fmt.Sprintf(s.tr(i18n.ModalLogoutBody), id),
 		ConfirmLabel: s.tr(i18n.AccountLogout),
+		Level:        NoticeWarning,
 		OnConfirm:    func() { s.doLogoutAccount(id) },
 	})
 }

@@ -98,6 +98,7 @@ func (s *State) confirmRemoveJava(rt JavaView) {
 			Title:        s.tr(i18n.JavaDeleteTitle),
 			Body:         fmt.Sprintf(s.tr(i18n.JavaDeleteBody), fmt.Sprintf("Java %d", rt.Major), rt.Path),
 			ConfirmLabel: s.tr(i18n.ActionDelete),
+			Level:        NoticeWarning,
 		}
 	} else {
 		d = ConfirmDialog{

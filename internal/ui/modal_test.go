@@ -28,6 +28,9 @@ func TestConfirmTrashFallsBackToPermanent(t *testing.T) {
 	if s.confirm == nil || s.confirm.Title != s.tr(i18n.ModalDeleteTitle) {
 		t.Fatalf("未弹出删除确认: %+v", s.confirm)
 	}
+	if s.confirm.Level != NoticeWarning || s.confirm.Danger {
+		t.Fatalf("回收站确认分级 = %+v", s.confirm)
+	}
 	if !s.confirmAccept() {
 		t.Fatal("确认按钮未生效")
 	}
@@ -36,6 +39,9 @@ func TestConfirmTrashFallsBackToPermanent(t *testing.T) {
 	}
 	if s.confirm == nil || s.confirm.Title != s.tr(i18n.ModalPermanentTitle) {
 		t.Fatalf("回收站不支持时应二次确认永久删除: %+v", s.confirm)
+	}
+	if s.confirm.Level != NoticeError || !s.confirm.Danger {
+		t.Fatalf("永久删除确认分级 = %+v", s.confirm)
 	}
 	if !s.confirmAccept() {
 		t.Fatal("二次确认未生效")

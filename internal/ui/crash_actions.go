@@ -37,7 +37,7 @@ func (s *State) copyCrash(req CrashReportRequest, dialog *ConfirmDialog) {
 			s.setDialogNote(dialog, err.Error())
 			return
 		}
-		s.setDialogNote(dialog, s.tr(i18n.CrashCopied))
+		s.setDialogNote(dialog, s.tr(i18n.NoticeCopied))
 	})
 }
 
@@ -69,6 +69,7 @@ func (s *State) exportCrashQuick(req CrashReportRequest, dialog *ConfirmDialog) 
 			Body:         fmt.Sprintf(s.tr(i18n.CrashExported), dest),
 			ConfirmLabel: s.tr(i18n.ActionReveal),
 			CancelLabel:  s.tr(i18n.ActionClose),
+			Level:        NoticeSuccess,
 			OnConfirm:    func() { s.reveal(dest) },
 		})
 	})

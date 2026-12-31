@@ -236,6 +236,20 @@ func uiButtonSecondary(c *ui.Context, label string) ui.Element {
 		Transition(motion.ButtonFade))
 }
 
+// uiDangerButton 是弹窗的危险确认按钮：沿用 Lobe Button 的默认尺寸与形状，底色换成错误色。
+func uiDangerButton(c *ui.Context, label string) ui.Element {
+	tk := lobetheme.TokensOf(c)
+	b := action.StyleButton(c, ui.ButtonBase(c), label, action.ButtonProps{Variant: action.Primary})
+	bg := tk.Error
+	switch {
+	case b.Pressed():
+		bg = tk.ErrorActive
+	case b.Hovered():
+		bg = tk.ErrorHover
+	}
+	return b.Background(bg).Border(1, bg).TextColor(tk.PrimaryForeground)
+}
+
 // uiLinkButton 是主色下划线文本按钮。
 func uiLinkButton(c *ui.Context, label string) ui.Element {
 	tk := lobetheme.TokensOf(c)

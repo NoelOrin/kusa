@@ -665,7 +665,6 @@ var chineseCatalog = catalog{
 	CrashDialogBody:                     "%s\n%s\n\n可一键复制日志、导出诊断文件，或前往崩溃分析查看建议。",
 	CrashDialogBodyUnknown:              "游戏异常退出。\n%s\n\n可一键复制日志、导出诊断文件，或前往崩溃分析查看详情。",
 	CrashDialogAction:                   "查看崩溃分析",
-	CrashCopied:                         "已复制到剪贴板",
 	CrashExported:                       "已导出到：%s",
 	CrashExportDoneTitle:                "诊断日志已导出",
 	ActionClose:                         "关闭",
@@ -708,5 +707,7 @@ var chineseCatalog = catalog{
 	CrashAdviceUnknown:                  "下方原因未能归类：请展开日志定位查看完整堆栈，并导出日志后反馈。",
 	HelpProject:                         "kusa 项目仓库",
 	HelpFeedback:                        "问题反馈 / 新功能建议",
-	ErrorOpenUrlCopied:                  "当前环境无法直接打开链接，地址已复制到剪贴板",
+	NoticeCopied:                        "已复制到剪贴板",
+	NoticeSettingsSaved:                 "设置已保存",
+	NoticeOpenUrlCopied:                 "当前环境无法直接打开链接，地址已复制到剪贴板",
 }

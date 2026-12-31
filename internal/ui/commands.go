@@ -612,6 +612,7 @@ func (s *State) saveSettings() {
 		}
 		s.Settings = v
 		s.settingsSeen = v
+		s.toast(NoticeSuccess, s.tr(i18n.NoticeSettingsSaved), "")
 		return nil
 	})
 }
@@ -758,17 +759,20 @@ func (s *State) refreshTunnel() {
 	}, nil)
 }
 
-// copyText 把文本写入剪贴板并把平台错误写入 LastError。
+// copyText 把文本写入剪贴板，成功后轻提示已复制。
 func (s *State) copyText(text string) {
-	s.invoke(func(ctx context.Context) error {
+	ok := s.invoke(func(ctx context.Context) error {
 		if s.Commands.CopyText == nil {
 			return errActionUnavailable
 		}
 		return s.Commands.CopyText(ctx, text)
 	})
+	if ok {
+		s.toast(NoticeSuccess, s.tr(i18n.NoticeCopied), "")
+	}
 }
 
-// openURL 用系统浏览器打开链接；平台不支持时降级复制地址。
+// openURL 用系统浏览器打开链接；平台不支持时降级复制地址并给出警告。
 func (s *State) openURL(url string) {
 	s.LastError = ""
 	if s.Commands.OpenURL == nil {
@@ -777,7 +781,7 @@ func (s *State) openURL(url string) {
 	}
 	if err := s.Commands.OpenURL(context.Background(), url); err != nil {
 		if s.Commands.CopyText != nil && s.Commands.CopyText(context.Background(), url) == nil {
-			s.LastError = s.tr(i18n.ErrorOpenUrlCopied)
+			s.toast(NoticeWarning, s.tr(i18n.NoticeOpenUrlCopied), "")
 			return
 		}
 		s.LastError = err.Error()

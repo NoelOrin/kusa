@@ -339,6 +339,8 @@ type State struct {
 	confirm *ConfirmDialog
 	// confirmOpen 与 confirm 同步，供弹窗组件关闭时使用。
 	confirmOpen bool
+	// toasts 是待展示的分级轻提示，由 View 每帧交给 ToastHost。
+	toasts []Toast
 }
 
 // NewState 返回默认界面状态。
