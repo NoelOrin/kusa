@@ -102,8 +102,8 @@ python3 scripts/benchmark-report.py report --raw out.txt --history history.json 
 
 - 每次对各基准的多次采样取中位数；参考数据为同分支 `benchmark-data` 分支 `history.json` 中最近三次记录，逐指标取中位数作为基线。
 - 超过基线阈值即阻断（退出码 1）：`ns/op` +30%，`B/op` 与 `allocs/op` +10%。
-- CI 的 `benchmark` job 在每个 PR / push 上运行并把报告写入 Step Summary 与 artifact；仅 `push` 到 `develop` / `release` 且通过时写回历史（`scripts/benchmark-history.sh`）。
-- Release workflow 同样运行基准检查（alpha 参考 `develop`，其余参考 `release`），失败阻断发布；结果表通过 `BENCHMARK_NOTES` 注入 `scripts/release-notes.sh` 生成的发布说明。
+- 基准只在 Release workflow（推送 `v*` 标签）时运行：alpha 参考 `develop`，其余参考 `release`；失败阻断发布，报告写入 Step Summary 并通过 `BENCHMARK_NOTES` 注入 `scripts/release-notes.sh` 生成的发布说明。
+- 发布成功后由 `scripts/benchmark-history.sh` 把本次结果写回 `benchmark-data` 分支的 `history.json`，作为后续发布的前三次参考数据；普通 push / PR 不运行基准。
 
 ## 分支管理
 

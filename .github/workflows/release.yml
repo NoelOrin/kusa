@@ -78,6 +78,8 @@ jobs:
     name: benchmark
     timeout-minutes: 30
     runs-on: macos-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -125,7 +127,9 @@ jobs:
         if: always()
         with:
           name: benchmark-notes
-          path: benchmark-report.md
+          path: |
+            benchmark-report.md
+            benchmark-result.json
           if-no-files-found: warn
 
   # 打包不依赖 lint/test，与检查并行跑以缩短关键路径。
@@ -307,3 +311,7 @@ jobs:
             args+=(--latest)
           fi
           gh "${args[@]}"
+      # 发布成功后再把本次基准结果写入 benchmark-data，作为后续发布的前三次参考数据。
+      - name: Record benchmark history
+        shell: bash
+        run: bash scripts/benchmark-history.sh save benchmark-notes/benchmark-result.json
