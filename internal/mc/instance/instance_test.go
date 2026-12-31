@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -165,35 +166,25 @@ func TestValidateAutoJoinServer(t *testing.T) {
 }
 
 func TestLayoutIsolatedUsesOwnDirs(t *testing.T) {
-	root := "/instances/survival"
-	l := LayoutFor(root, Instance{Name: "survival", Isolated: true})
+	root := "/mc/versions/survival"
+	l := LayoutFor("/mc", root, true)
 
-	if l.GameDir != root {
-		t.Fatalf("GameDir = %q, want %q", l.GameDir, root)
-	}
-	if l.ModsDir != filepath.Join(root, "mods") {
-		t.Fatalf("ModsDir = %q", l.ModsDir)
-	}
-	if l.SavesDir != filepath.Join(root, "saves") {
-		t.Fatalf("SavesDir = %q", l.SavesDir)
+	if l.GameDir != root || l.ModsDir != filepath.Join(root, "mods") || l.SavesDir != filepath.Join(root, "saves") {
+		t.Fatalf("隔离实例布局错误: %+v", l)
 	}
 }
 
-func TestLayoutNonIsolatedSharesParent(t *testing.T) {
-	root := "/instances/shared"
-	l := LayoutFor(root, Instance{Name: "shared", Isolated: false})
+func TestLayoutNonIsolatedUsesGameRoot(t *testing.T) {
+	l := LayoutFor("/mc", "/mc/versions/shared", false)
 
-	if l.ModsDir != filepath.Join("/instances", "mods") {
-		t.Fatalf("非隔离实例应共享父级 mods，得到 %q", l.ModsDir)
-	}
-	if l.GameDir != "/instances" {
-		t.Fatalf("GameDir = %q，应共享父级", l.GameDir)
+	if l.GameDir != "/mc" || l.ModsDir != filepath.Join("/mc", "mods") || l.SavesDir != filepath.Join("/mc", "saves") {
+		t.Fatalf("非隔离实例应共享 gameRoot 的 mods/saves，得到 %+v", l)
 	}
 }
 
 func TestEnsureLayoutCreatesDirs(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "inst")
-	l := LayoutFor(root, Instance{Name: "inst", Isolated: true})
+	root := filepath.Join(t.TempDir(), "versions", "inst")
+	l := LayoutFor(filepath.Dir(filepath.Dir(root)), root, true)
 
 	if err := EnsureLayout(l); err != nil {
 		t.Fatal(err)
@@ -206,31 +197,31 @@ func TestEnsureLayoutCreatesDirs(t *testing.T) {
 	}
 }
 
-func TestListReturnsSortedDirsOnly(t *testing.T) {
-	root := t.TempDir()
+func TestManagerListOnlyVersionDirs(t *testing.T) {
+	m := newManager(t)
 	for _, name := range []string{"beta", "alpha", ".hidden"} {
-		if err := os.MkdirAll(filepath.Join(root, name), 0o755); err != nil {
+		dir := filepath.Join(m.VersionsRoot(), name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+".json"), []byte("{}"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("x"), 0o644); err != nil {
+	if err := os.MkdirAll(filepath.Join(m.VersionsRoot(), "no-json"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-
-	got, err := List(root)
+	got, err := m.List(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 {
-		t.Fatalf("实例数 = %d, want 2（应跳过文件与隐藏目录）: %+v", len(got), got)
-	}
-	if got[0].Name != "alpha" || got[1].Name != "beta" {
-		t.Fatalf("未按名称排序: %+v", got)
+	if len(got) != 2 || got[0].Name != "alpha" || got[1].Name != "beta" {
+		t.Fatalf("应只列出带版本清单的非隐藏目录并按名称排序: %+v", got)
 	}
 }
 
-func TestListMissingRootIsEmpty(t *testing.T) {
-	got, err := List(filepath.Join(t.TempDir(), "nope"))
+func TestManagerListMissingRootIsEmpty(t *testing.T) {
+	got, err := newManager(t).List(context.Background())
 	if err != nil {
 		t.Fatalf("目录不存在不应报错: %v", err)
 	}

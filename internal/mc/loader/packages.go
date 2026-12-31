@@ -90,7 +90,7 @@ func (r *Registry) fabricInstallers(ctx context.Context, kind Kind) ([]PackageFi
 	return files, nil
 }
 
-// labyModInstallers 返回 LabyMod 4 的生产与快照通道安装器，与 PCL CE 提供的两个通道一致。
+// labyModInstallers 返回 LabyMod 4 的生产与快照两个通道的安装器。
 func labyModInstallers() []PackageFile {
 	return []PackageFile{
 		{Kind: LabyMod, Version: "Production", ReleaseType: "stable", URL: "https://releases.labymod.net/api/v1/installer/production/java", FileName: "LabyMod4ProductionInstaller.jar"},

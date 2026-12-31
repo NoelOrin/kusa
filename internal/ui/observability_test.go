@@ -63,12 +63,6 @@ func TestTunnelUIActionsAndRoomErrors(t *testing.T) {
 	if !stopped || s.Tunnel.Running {
 		t.Fatalf("Tunnel after stop = %+v stopped=%v", s.Tunnel, stopped)
 	}
-	s.Commands.JoinRoom = func(context.Context, string) error { return errors.New("房间服务尚未接入") }
-	s.RoomCode = "123456"
-	s.joinRoom()
-	if !strings.Contains(s.LastError, "尚未接入") {
-		t.Fatalf("room LastError = %q", s.LastError)
-	}
 }
 
 func TestOpenURLFallbackCopiesURL(t *testing.T) {
@@ -87,8 +81,7 @@ func TestOpenURLFallbackCopiesURL(t *testing.T) {
 	}
 }
 
-func TestCrashDetailCopyIncludesAdviceAndEvidence(t *testing.T) {
-	s := NewState(i18n.LangChinese)
+func TestCrashRequestCarriesDetails(t *testing.T) {
 	cv := CrashView{
 		At: 1700000000, Instance: "survival", Reason: "exit code 1",
 		Cause: "out_of_memory", Evidence: []string{"java.lang.OutOfMemoryError: Java heap space"}, LogPath: "/tmp/a.log",
@@ -96,8 +89,8 @@ func TestCrashDetailCopyIncludesAdviceAndEvidence(t *testing.T) {
 	if _, ok := crashAdviceKey(cv.Cause); !ok {
 		t.Fatal("expected advice key")
 	}
-	text := crashReportText(s, cv)
-	if !strings.Contains(text, "OutOfMemoryError") || !strings.Contains(text, s.tr(i18n.CrashAdvice)) {
-		t.Fatalf("crash report text missing details:\n%s", text)
+	req := crashRequestFromView(cv)
+	if req.Instance != "survival" || req.Cause != "out_of_memory" || len(req.Evidence) != 1 || req.LogPath != "/tmp/a.log" {
+		t.Fatalf("crash request = %+v", req)
 	}
 }

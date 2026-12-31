@@ -17,7 +17,7 @@ type mmcPack struct {
 func parseMultiMC(a *packArchive) (Manifest, error) {
 	var pack mmcPack
 	if err := decodeEntry(a.entries["mmc-pack.json"], &pack); err != nil {
-		return Manifest{}, fmt.Errorf("%w: 解析 mmc-pack.json 失败: %v", ErrInvalidPack, err)
+		return Manifest{}, fmt.Errorf("%w: 解析 mmc-pack.json 失败: %w", ErrInvalidPack, err)
 	}
 	if len(pack.Components) == 0 {
 		return Manifest{}, fmt.Errorf("%w: MultiMC 整合包缺少 components", ErrInvalidPack)
@@ -46,7 +46,7 @@ func parseMultiMC(a *packArchive) (Manifest, error) {
 	if cfg, ok := a.entries["instance.cfg"]; ok {
 		data, err := readEntryBytes(cfg, maxManifestSize)
 		if err != nil {
-			return Manifest{}, fmt.Errorf("%w: 读取 instance.cfg 失败: %v", ErrInvalidPack, err)
+			return Manifest{}, fmt.Errorf("%w: 读取 instance.cfg 失败: %w", ErrInvalidPack, err)
 		}
 		m.Name = parseInstanceName(string(data))
 	}

@@ -20,7 +20,7 @@ func sha1Hex(b []byte) string {
 func TestDownloadWritesFile(t *testing.T) {
 	body := []byte("hello minecraft")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(body)
+		_, _ = w.Write(body)
 	}))
 	defer srv.Close()
 
@@ -43,7 +43,7 @@ func TestDownloadWritesFile(t *testing.T) {
 
 func TestDownloadRejectsBadChecksum(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("actual"))
+		_, _ = w.Write([]byte("actual"))
 	}))
 	defer srv.Close()
 
@@ -61,7 +61,7 @@ func TestDownloadRejectsBadChecksum(t *testing.T) {
 func TestDownloadFallsBackToMirror(t *testing.T) {
 	body := []byte("from mirror")
 	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(body)
+		_, _ = w.Write(body)
 	}))
 	defer mirror.Close()
 
@@ -113,7 +113,7 @@ func TestDownloadRedownloadsWhenChecksumDiffers(t *testing.T) {
 	}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(body)
+		_, _ = w.Write(body)
 	}))
 	defer srv.Close()
 
@@ -128,7 +128,7 @@ func TestDownloadRedownloadsWhenChecksumDiffers(t *testing.T) {
 
 func TestDownloadRejectsWrongSize(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("short"))
+		_, _ = w.Write([]byte("short"))
 	}))
 	defer srv.Close()
 

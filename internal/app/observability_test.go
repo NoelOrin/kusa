@@ -50,9 +50,6 @@ func TestObservabilityAppCommands(t *testing.T) {
 	if err := a.cmdOpenURL(ctx, "https://github.com/NoelOrin/kusa/issues"); err == nil {
 		t.Fatal("cmdOpenURL should surface platform failure for UI fallback")
 	}
-	if err := a.cmdJoinRoom(ctx, "123456"); err == nil || !errors.Is(err, link.ErrUnsupported) {
-		t.Fatalf("cmdJoinRoom err = %v, want link.ErrUnsupported", err)
-	}
 	if st, err := a.cmdTunnelStatus(ctx); err != nil || st.Running {
 		t.Fatalf("initial TunnelStatus = %+v err=%v", st, err)
 	}

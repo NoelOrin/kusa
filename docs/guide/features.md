@@ -15,7 +15,7 @@
 
 ## 版本与加载器
 
-支持 Fabric、Forge、NeoForge、OptiFine、LiteLoader、LabyMod 等；Java 自动探测与安装。
+支持 Fabric、Forge、NeoForge、OptiFine、LiteLoader、LabyMod 等；Java 多来源探测、手动添加、托管下载与默认运行时管理。
 
 ## 资源下载
 
@@ -28,7 +28,7 @@
 
 ## 联机与服务器
 
-服务器列表、McPing 延迟检测、EasyTier 隧道与房间。
+服务器列表、McPing 延迟检测与 EasyTier 隧道（联机页「组网设置」填写网络密钥与 easytier-core 路径，密钥只写不回显）；房间功能开发中。
 
 ## 更新与诊断
 

@@ -28,7 +28,7 @@ type modrinthManifest struct {
 func parseModrinth(a *packArchive) (Manifest, error) {
 	var raw modrinthManifest
 	if err := decodeEntry(a.entries["modrinth.index.json"], &raw); err != nil {
-		return Manifest{}, fmt.Errorf("%w: 解析 modrinth.index.json 失败: %v", ErrInvalidPack, err)
+		return Manifest{}, fmt.Errorf("%w: 解析 modrinth.index.json 失败: %w", ErrInvalidPack, err)
 	}
 	m := Manifest{
 		Format:      FormatModrinth,

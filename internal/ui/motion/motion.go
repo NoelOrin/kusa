@@ -91,15 +91,18 @@ func Liquid(b ui.Element, rest ui.Pose) ui.Element {
 // ThemeFlashHold 是主题色块铺满后、开始淡出前的停留时长。
 const ThemeFlashHold = 70 * time.Millisecond
 
+// ThemeFlashFade 是主题色块变透明露出新界面的时长。
+const ThemeFlashFade = 75 * time.Millisecond
+
 // ThemeFlash 返回主题切换色块的进度：0 为满窗旧主色，0.6 为满窗新主色，1 为完全淡出。
 // 色块先在 550ms 内缓入快出地由旧主色过渡到新主色（起步缓、后段加速收尾），
-// 停留片刻后再用 350ms 缓入缓出淡开，露出新主题界面。
+// 停留片刻后再用 75ms 缓入缓出淡开，露出新主题界面。
 func ThemeFlash() []ui.Keyframe {
 	return []ui.Keyframe{
 		{At: 0, Value: 0},
 		{At: 550 * time.Millisecond, Value: 0.6, Ease: ui.EaseIn},
 		{At: 550*time.Millisecond + ThemeFlashHold, Value: 0.6, Ease: ui.EaseInOut},
-		{At: 900*time.Millisecond + ThemeFlashHold, Value: 1, Ease: ui.EaseInOut},
+		{At: 550*time.Millisecond + ThemeFlashHold + ThemeFlashFade, Value: 1, Ease: ui.EaseInOut},
 	}
 }
 

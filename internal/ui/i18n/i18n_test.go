@@ -57,17 +57,17 @@ func TestAllCatalogsShareSameKeys(t *testing.T) {
 
 func TestNavigationKeysTranslated(t *testing.T) {
 	keys := []Key{
-		TabMultiplayer, TabLaunch, TabDownload, TabSetup, TabTools,
+		TabMultiplayer, TabLaunch, TabDownload, TabSetup,
 		NavDownloadMinecraft, NavDownloadMod, NavDownloadModpack, NavDownloadDataPack,
 		NavDownloadResourcePack, NavDownloadShader, NavDownloadWorld, NavDownloadFavorites,
 		NavDownloadClient, NavDownloadOptiFine, NavDownloadForge, NavDownloadNeoForge,
-		NavDownloadCleanroom, NavDownloadFabric, NavDownloadLegacyFabric, NavDownloadLabyMod,
+		NavDownloadFabric, NavDownloadLegacyFabric, NavDownloadLabyMod,
 		NavDownloadLiteLoader,
 		GroupCommunity, GroupInstallation,
 		NavSetupLaunch, NavSetupJava, NavSetupGameManage, NavSetupUI,
 		NavSetupLanguage, NavSetupMisc, NavSetupAbout, NavSetupUpdate, NavSetupFeedback, NavSetupLog,
 		GroupGame, GroupLauncher, GroupAbout,
-		NavToolsLobby, NavToolsTest,
+		NavToolsLobby,
 		NavInstances, NavLogs, NavCrash, NavHelp,
 	}
 	zh := New(LangChinese)
@@ -75,7 +75,7 @@ func TestNavigationKeysTranslated(t *testing.T) {
 	// 产品名与加载器名两种语言写法相同，只校验两侧都有文案。
 	same := map[Key]bool{
 		NavDownloadMinecraft: true, NavDownloadClient: true, NavDownloadOptiFine: true,
-		NavDownloadForge: true, NavDownloadNeoForge: true, NavDownloadCleanroom: true,
+		NavDownloadForge: true, NavDownloadNeoForge: true,
 		NavDownloadFabric: true, NavDownloadLegacyFabric: true, NavDownloadLabyMod: true,
 		NavDownloadLiteLoader: true, NavSetupJava: true,
 	}
@@ -118,7 +118,7 @@ func TestAutoJoinKeysTranslated(t *testing.T) {
 func TestMemoryKeysTranslated(t *testing.T) {
 	keys := []Key{
 		SettingsMemoryMode, SettingsMemoryAuto, SettingsMemoryManual, SettingsMemoryManualMB,
-		SettingsMemoryHint, SettingsMemorySystem, SettingsMemoryPreview, SettingsMemoryAutoDetail,
+		SettingsMemoryHint, SettingsMemorySliderHint, SettingsMemorySystem, SettingsMemoryPreview, SettingsMemoryAutoDetail,
 		SettingsMemoryFallback, InstanceMemoryMode, InstanceMemoryFollow, InstanceMemoryAuto,
 		InstanceMemoryCustom, InstanceMemoryCustomMB, InstanceMemoryEffective,
 	}

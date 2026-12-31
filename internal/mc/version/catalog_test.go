@@ -112,7 +112,7 @@ func TestCatalogFetchChecksumMismatchSwitchesSource(t *testing.T) {
 	var primaryHits int
 	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "version_manifest") {
-			_, _ = w.Write([]byte(fmt.Sprintf(`{"latest":{"release":"1.20.4"},"versions":[{"id":"1.20.4","url":"https://piston-meta.mojang.com/v1/1.20.4.json","sha1":"%s"}]}`, sha1Hex(good))))
+			fmt.Fprintf(w, `{"latest":{"release":"1.20.4"},"versions":[{"id":"1.20.4","url":"https://piston-meta.mojang.com/v1/1.20.4.json","sha1":"%s"}]}`, sha1Hex(good))
 			return
 		}
 		primaryHits++
@@ -146,7 +146,7 @@ func TestCatalogFetchAllChecksumMismatch(t *testing.T) {
 	bad := []byte(`{"id":"1.20.4","mainClass":"tampered"}`)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "version_manifest") {
-			_, _ = w.Write([]byte(fmt.Sprintf(`{"latest":{"release":"1.20.4"},"versions":[{"id":"1.20.4","url":"https://piston-meta.mojang.com/v1/1.20.4.json","sha1":"%s"}]}`, sha1Hex(good))))
+			fmt.Fprintf(w, `{"latest":{"release":"1.20.4"},"versions":[{"id":"1.20.4","url":"https://piston-meta.mojang.com/v1/1.20.4.json","sha1":"%s"}]}`, sha1Hex(good))
 			return
 		}
 		_, _ = w.Write(bad)

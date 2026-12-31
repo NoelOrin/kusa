@@ -33,7 +33,7 @@ func rangeServer(t *testing.T, payload []byte, onRange func(start, end int)) *ht
 		rh := r.Header.Get("Range")
 		if rh == "" {
 			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
-			w.Write(payload)
+			_, _ = w.Write(payload)
 			return
 		}
 		var start, end int
@@ -54,7 +54,7 @@ func rangeServer(t *testing.T, payload []byte, onRange func(start, end int)) *ht
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
 		w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
 		w.WriteHeader(http.StatusPartialContent)
-		w.Write(payload[start : end+1])
+		_, _ = w.Write(payload[start : end+1])
 	}))
 }
 
@@ -108,7 +108,7 @@ func TestTrySmallFileSkipsProbe(t *testing.T) {
 	var requests atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		w.Write([]byte("tiny"))
+		_, _ = w.Write([]byte("tiny"))
 	}))
 	defer srv.Close()
 
@@ -124,7 +124,7 @@ func TestTrySmallFileSkipsProbe(t *testing.T) {
 
 func TestTryFallsBackWhenRangeUnsupported(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(makePayload(1024))
+		_, _ = w.Write(makePayload(1024))
 	}))
 	defer srv.Close()
 
@@ -150,7 +150,7 @@ func TestTryRetriesFailedSegment(t *testing.T) {
 		var start, end int
 		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); err != nil {
 			w.WriteHeader(http.StatusOK)
-			w.Write(payload)
+			_, _ = w.Write(payload)
 			return
 		}
 		if start > 0 && failures.Add(1) == 1 {
@@ -163,7 +163,7 @@ func TestTryRetriesFailedSegment(t *testing.T) {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
 		w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
 		w.WriteHeader(http.StatusPartialContent)
-		w.Write(payload[start : end+1])
+		_, _ = w.Write(payload[start : end+1])
 	}))
 	defer srv.Close()
 
@@ -187,12 +187,12 @@ func TestTryReportsIncompleteSegment(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var start, end int
 		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); err != nil {
-			w.Write(payload)
+			_, _ = w.Write(payload)
 			return
 		}
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
 		w.WriteHeader(http.StatusPartialContent)
-		w.Write(payload[start : start+(end-start)/2])
+		_, _ = w.Write(payload[start : start+(end-start)/2])
 	}))
 	defer srv.Close()
 
@@ -219,12 +219,12 @@ func TestTryCancelRemovesPart(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var start, end int
 		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); err != nil {
-			w.Write(payload)
+			_, _ = w.Write(payload)
 			return
 		}
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
 		w.WriteHeader(http.StatusPartialContent)
-		w.Write(payload[start : start+1024])
+		_, _ = w.Write(payload[start : start+1024])
 		if flusher, ok := w.(http.Flusher); ok {
 			flusher.Flush()
 		}
@@ -259,7 +259,7 @@ func TestTryAdaptiveSplitOnSlowSegment(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var start, end int
 		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); err != nil {
-			w.Write(payload)
+			_, _ = w.Write(payload)
 			return
 		}
 		mu.Lock()
@@ -272,7 +272,7 @@ func TestTryAdaptiveSplitOnSlowSegment(t *testing.T) {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
 		w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
 		w.WriteHeader(http.StatusPartialContent)
-		w.Write(payload[start : end+1])
+		_, _ = w.Write(payload[start : end+1])
 	}))
 	defer srv.Close()
 
@@ -314,7 +314,7 @@ func TestTryResumesFromSavedSegmentState(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var start, end int
 		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); err != nil {
-			w.Write(payload)
+			_, _ = w.Write(payload)
 			return
 		}
 		if end >= len(payload) {
@@ -332,7 +332,7 @@ func TestTryResumesFromSavedSegmentState(t *testing.T) {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
 		w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
 		w.WriteHeader(http.StatusPartialContent)
-		w.Write(payload[start : end+1])
+		_, _ = w.Write(payload[start : end+1])
 	}))
 	defer srv.Close()
 
@@ -382,7 +382,7 @@ func TestTryStuckSegmentReconnectsFromProgress(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var start, end int
 		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); err != nil {
-			w.Write(payload)
+			_, _ = w.Write(payload)
 			return
 		}
 		if end >= len(payload) {
@@ -395,14 +395,14 @@ func TestTryStuckSegmentReconnectsFromProgress(t *testing.T) {
 		w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
 		w.WriteHeader(http.StatusPartialContent)
 		if start == 0 && stalled.CompareAndSwap(false, true) {
-			w.Write(payload[start : start+partial])
+			_, _ = w.Write(payload[start : start+partial])
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}
 			<-r.Context().Done()
 			return
 		}
-		w.Write(payload[start : end+1])
+		_, _ = w.Write(payload[start : end+1])
 	}))
 	defer srv.Close()
 

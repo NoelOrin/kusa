@@ -125,7 +125,7 @@ func (darwinOS) Acquire(ctx context.Context, name string) (func() error, error) 
 }
 
 func (darwinOS) CreateDesktop(ctx context.Context, spec ShortcutSpec) error {
-	return darwinDesktopShortcut(ctx, spec)
+	return darwinDesktopShortcut(spec)
 }
 
 func (darwinOS) MoveToTrash(ctx context.Context, path string) error {

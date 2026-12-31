@@ -40,7 +40,8 @@ func acquireFileLock(_ context.Context, dir, name string) (func() error, error) 
 		return nil, fmt.Errorf("platform: 准备实例锁 %q: %w", path, err)
 	}
 	defer os.Remove(tempPath)
-	if err := os.Link(tempPath, path); os.IsExist(err) {
+	err = os.Link(tempPath, path)
+	if os.IsExist(err) {
 		if !releaseStaleLock(path) {
 			return nil, ErrAlreadyRunning
 		}

@@ -84,7 +84,7 @@ func (c *CacheStore) GetProject(ctx context.Context, s Source, id string) (Proje
 	var entry projectCacheEntry
 	if err := json.Unmarshal(data, &entry); err != nil || entry.Project.ID == "" {
 		os.Remove(path)
-		return Project{}, false, nil
+		return Project{}, false, nil //nolint:nilerr // 缓存损坏视为未命中
 	}
 	if c.expired(entry.StoredAt) {
 		os.Remove(path)
@@ -143,7 +143,7 @@ func (c *CacheStore) GetFiles(ctx context.Context, s Source, id string) ([]File,
 	var entry filesCacheEntry
 	if err := json.Unmarshal(data, &entry); err != nil {
 		os.Remove(path)
-		return nil, false, nil
+		return nil, false, nil //nolint:nilerr // 缓存损坏视为未命中
 	}
 	if c.expired(entry.StoredAt) {
 		os.Remove(path)
@@ -379,10 +379,11 @@ func (c *CacheStore) RenameFavoriteGroup(ctx context.Context, oldName, newName s
 	}
 	found := false
 	for i, g := range groups {
-		if g == oldName {
+		switch g {
+		case oldName:
 			found = true
 			groups[i] = newName
-		} else if g == newName {
+		case newName:
 			return fmt.Errorf("comp: 分组 %q 已存在: %w", newName, ErrInvalid)
 		}
 	}

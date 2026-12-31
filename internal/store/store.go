@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -70,13 +71,12 @@ type AccountRecord struct {
 
 // dbState 是落盘文档的唯一结构，包含 schema 版本与全部记录。
 type dbState struct {
-	SchemaVersion      int              `json:"schemaVersion"`
-	NextID             int64            `json:"nextID"`
-	Categories         []Category       `json:"categories"`
-	InstanceCategories map[string]int64 `json:"instanceCategories"`
-	Favorites          []Favorite       `json:"favorites"`
-	Servers            []ServerRecord   `json:"servers"`
-	Accounts           []AccountRecord  `json:"accounts"`
+	SchemaVersion int             `json:"schemaVersion"`
+	NextID        int64           `json:"nextID"`
+	Categories    []Category      `json:"categories"`
+	Favorites     []Favorite      `json:"favorites"`
+	Servers       []ServerRecord  `json:"servers"`
+	Accounts      []AccountRecord `json:"accounts"`
 }
 
 func (s *dbState) nextID() int64 {
@@ -90,6 +90,29 @@ type Store struct {
 	backend Backend
 	state   dbState
 	closed  bool
+	// legacyCategories 与 legacyFavorites 保存 schema v1 遗留的实例归属，供 app 启动时迁入 instance.json。
+	legacyCategories map[string]int64
+	legacyFavorites  []Favorite
+}
+
+// TakeLegacyInstanceMeta 取出并清空 schema v1 遗留的实例分类归属与实例收藏。
+func (s *Store) TakeLegacyInstanceMeta() (map[string]string, []Favorite) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names := make(map[int64]string, len(s.state.Categories))
+	for _, c := range s.state.Categories {
+		names[c.ID] = c.Name
+	}
+	cats := make(map[string]string, len(s.legacyCategories))
+	for inst, id := range s.legacyCategories {
+		if name, ok := names[id]; ok {
+			cats[inst] = name
+		}
+	}
+	favs := append([]Favorite(nil), s.legacyFavorites...)
+	s.legacyCategories = nil
+	s.legacyFavorites = nil
+	return cats, favs
 }
 
 // Open 打开 path 下的文件存储并确保 schema 已迁移。
@@ -176,59 +199,6 @@ func (s *Store) AddCategory(ctx context.Context, name, color string) (Category, 
 	return cat, nil
 }
 
-// InstanceCategory 返回实例所属分类名；未分类返回空字符串。
-func (s *Store) InstanceCategory(ctx context.Context, instance string) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.checkOpen(ctx); err != nil {
-		return "", err
-	}
-	id, ok := s.state.InstanceCategories[instance]
-	if !ok {
-		return "", nil
-	}
-	for _, c := range s.state.Categories {
-		if c.ID == id {
-			return c.Name, nil
-		}
-	}
-	return "", fmt.Errorf("store: 实例 %q 引用了未知分类 %d", instance, id)
-}
-
-// SetInstanceCategory 把实例归入指定分类名；category 为空表示取消分类。
-func (s *Store) SetInstanceCategory(ctx context.Context, instance, category string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.checkOpen(ctx); err != nil {
-		return err
-	}
-	if instance == "" {
-		return fmt.Errorf("store: 实例名不能为空")
-	}
-	st := s.state
-	next := make(map[string]int64, len(st.InstanceCategories)+1)
-	for k, v := range st.InstanceCategories {
-		next[k] = v
-	}
-	if category == "" {
-		delete(next, instance)
-	} else {
-		var found int64
-		for _, c := range st.Categories {
-			if c.Name == category {
-				found = c.ID
-				break
-			}
-		}
-		if found == 0 {
-			return fmt.Errorf("store: 分类 %q: %w", category, ErrNotFound)
-		}
-		next[instance] = found
-	}
-	st.InstanceCategories = next
-	return s.saveLocked(ctx, st)
-}
-
 // Favorites 返回收藏记录；kind 为空时返回全部，否则按类型过滤。
 func (s *Store) Favorites(ctx context.Context, kind string) ([]Favorite, error) {
 	s.mu.Lock()
@@ -259,12 +229,76 @@ func (s *Store) ToggleFavorite(ctx context.Context, kind, projectID string) (boo
 	favs := append([]Favorite(nil), st.Favorites...)
 	for i, f := range favs {
 		if f.Kind == kind && f.ProjectID == projectID {
-			st.Favorites = append(favs[:i], favs[i+1:]...)
+			favs = append(favs[:i], favs[i+1:]...)
+			st.Favorites = favs
 			return false, s.saveLocked(ctx, st)
 		}
 	}
-	st.Favorites = append(favs, Favorite{Kind: kind, ProjectID: projectID, AddedAt: time.Now().Unix()})
+	favs = append(favs, Favorite{Kind: kind, ProjectID: projectID, AddedAt: time.Now().Unix()})
+	st.Favorites = favs
 	return true, s.saveLocked(ctx, st)
+}
+
+// RenameCategory 重命名分类注册表；实例的分类归属由 instance.json 独立保存。
+func (s *Store) RenameCategory(ctx context.Context, oldName, newName string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.checkOpen(ctx); err != nil {
+		return err
+	}
+	oldName = strings.TrimSpace(oldName)
+	newName = strings.TrimSpace(newName)
+	if newName == "" {
+		return fmt.Errorf("store: 分类名不能为空")
+	}
+	st := s.state
+	idx := -1
+	for i, c := range st.Categories {
+		if c.Name == oldName {
+			idx = i
+		}
+		if c.Name == newName && oldName != newName {
+			return fmt.Errorf("store: 分类 %q 已存在", newName)
+		}
+	}
+	if idx < 0 {
+		return fmt.Errorf("store: 分类 %q: %w", oldName, ErrNotFound)
+	}
+	cats := append([]Category(nil), st.Categories...)
+	cats[idx].Name = newName
+	next := st
+	next.Categories = cats
+	return s.saveLocked(ctx, next)
+}
+
+// DeleteCategory 从分类注册表删除分类；实例侧的归属清理由调用方负责。
+func (s *Store) DeleteCategory(ctx context.Context, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.checkOpen(ctx); err != nil {
+		return err
+	}
+	st := s.state
+	catID := int64(0)
+	found := false
+	for _, c := range st.Categories {
+		if c.Name == name {
+			catID, found = c.ID, true
+			break
+		}
+	}
+	if !found {
+		return fmt.Errorf("store: 分类 %q: %w", name, ErrNotFound)
+	}
+	cats := make([]Category, 0, len(st.Categories)-1)
+	for _, c := range st.Categories {
+		if c.ID != catID {
+			cats = append(cats, c)
+		}
+	}
+	next := st
+	next.Categories = cats
+	return s.saveLocked(ctx, next)
 }
 
 // ListServers 返回全部服务器记录的副本。
@@ -322,7 +356,8 @@ func (s *Store) DeleteServer(ctx context.Context, id int64) error {
 	servers := append([]ServerRecord(nil), st.Servers...)
 	for i, rec := range servers {
 		if rec.ID == id {
-			st.Servers = append(servers[:i], servers[i+1:]...)
+			servers = append(servers[:i], servers[i+1:]...)
+			st.Servers = servers
 			return s.saveLocked(ctx, st)
 		}
 	}
@@ -384,7 +419,8 @@ func (s *Store) DeleteAccount(ctx context.Context, id int64) error {
 	accounts := append([]AccountRecord(nil), st.Accounts...)
 	for i, rec := range accounts {
 		if rec.ID == id {
-			st.Accounts = append(accounts[:i], accounts[i+1:]...)
+			accounts = append(accounts[:i], accounts[i+1:]...)
+			st.Accounts = accounts
 			return s.saveLocked(ctx, st)
 		}
 	}

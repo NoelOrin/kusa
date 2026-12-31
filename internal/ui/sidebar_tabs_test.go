@@ -55,3 +55,31 @@ func TestSidebarTabHoverTracksPointer(t *testing.T) {
 		t.Fatalf("移开后 tabHover = %d, want -1", s.tabHover)
 	}
 }
+
+func TestToolsEntriesHiddenFromSidebar(t *testing.T) {
+	s := testState(PageLaunch)
+	tester := ui.NewTester(s.View, 850, 520)
+	for _, label := range []string{"工具", "清理", "崩溃分析", "任务列表"} {
+		if _, ok := tester.Find(label); ok {
+			t.Fatalf("侧栏不应显示工具入口 %q", label)
+		}
+	}
+	if len(Tabs()) != 4 {
+		t.Fatalf("侧栏标签数量 = %d, want 4", len(Tabs()))
+	}
+}
+
+func TestCrashEntryFromLogsStillReachable(t *testing.T) {
+	s := testState(PageLogs)
+	s.Crashes = []CrashView{{At: 1700000000, Instance: "survival", Reason: "oom"}}
+	tester := ui.NewTester(s.View, 850, 960)
+	if err := tester.Click(s.tr(i18n.ActionCrashAnalysis)); err != nil {
+		t.Fatalf("日志页崩溃分析入口不可点击: %v", err)
+	}
+	if s.Page != PageCrash {
+		t.Fatalf("日志页崩溃分析入口跳转 = %v, want PageCrash", s.Page)
+	}
+	if !s.Back() || s.Page != PageLogs {
+		t.Fatalf("崩溃分析返回来源页失败: %v", s.Page)
+	}
+}

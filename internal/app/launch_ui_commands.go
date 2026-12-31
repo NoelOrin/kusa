@@ -16,6 +16,9 @@ func (a *App) cmdGetAccountSkinImage(ctx context.Context, id string) ([]byte, er
 	if a.auth == nil {
 		return nil, fmt.Errorf("app: 尚未启动")
 	}
+	if _, offline := a.offlineAccount(ctx, id); offline {
+		return a.offlineSkinImage(id)
+	}
 	skin, err := a.auth.Skin(ctx, id)
 	if err != nil {
 		return nil, err

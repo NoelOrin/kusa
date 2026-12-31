@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"image"
 	"testing"
 	"time"
 
@@ -131,6 +132,7 @@ func TestLaunchSelectedInvokesCommandAndRecordsError(t *testing.T) {
 		return nil
 	}
 	s.launchSelected()
+	waitUI(t, s, func() bool { return got == "survival" })
 	if got != "survival" {
 		t.Fatalf("Launch 参数 = %q", got)
 	}
@@ -159,6 +161,7 @@ func TestLaunchSelectedInvokesCommandAndRecordsError(t *testing.T) {
 		return errors.New("launch failed")
 	}
 	s.launchSelected()
+	waitUI(t, s, func() bool { return s.LastError == "launch failed" })
 	if s.LastError != "launch failed" {
 		t.Fatalf("LastError = %q", s.LastError)
 	}
@@ -166,6 +169,7 @@ func TestLaunchSelectedInvokesCommandAndRecordsError(t *testing.T) {
 	// 未注入命令时给出通用提示。
 	s.Commands.Launch = nil
 	s.launchSelected()
+	waitUI(t, s, func() bool { return s.LastError == s.tr(i18n.ErrorActionUnavailable) })
 	if s.LastError != s.tr(i18n.ErrorActionUnavailable) {
 		t.Fatalf("未注入命令时 LastError = %q", s.LastError)
 	}
@@ -209,8 +213,8 @@ func TestDownloadCommandsUseDraft(t *testing.T) {
 	s.CompFilesSource = "modrinth"
 	s.Download.ModpackPath = "/tmp/pack.mrpack"
 	var compArgs []string
-	s.Commands.InstallComp = func(ctx context.Context, source, projectType, projectID, fileID, instance, gameVersion, loader string) error {
-		compArgs = []string{source, projectType, projectID, fileID, instance, gameVersion, loader}
+	s.Commands.InstallComp = func(ctx context.Context, req CompInstallRequest) error {
+		compArgs = []string{req.Source, req.ProjectType, req.ProjectID, req.FileID, req.Instance, req.GameVersion, req.Loader}
 		return nil
 	}
 	s.installComp(CompFileView{Source: "modrinth", ID: "file-1"}, "mod")
@@ -293,7 +297,7 @@ func TestSaveSettingsCommand(t *testing.T) {
 	}
 }
 
-func TestToolsCommands(t *testing.T) {
+func TestMultiplayerCommands(t *testing.T) {
 	s := testState(PageMultiplayer)
 	var pinged string
 	var pingedID int64
@@ -332,15 +336,6 @@ func TestToolsCommands(t *testing.T) {
 		t.Fatalf("StartTunnel 参数 = %q", network)
 	}
 
-	cleaned := false
-	s.Commands.CleanProcesses = func(ctx context.Context) error {
-		cleaned = true
-		return nil
-	}
-	s.cleanProcesses()
-	if !cleaned {
-		t.Fatal("CleanProcesses 未被调用")
-	}
 }
 
 func TestLogsAndCrashCommands(t *testing.T) {
@@ -399,20 +394,60 @@ func TestCrashTimeFormat(t *testing.T) {
 	}
 }
 
-func TestTitleBarRendersMacAndWindowsChrome(t *testing.T) {
-	old := isDarwin
-	defer func() { isDarwin = old }()
-	for _, darwin := range []bool{true, false} {
-		isDarwin = darwin
-		s := testState(PageLaunch)
-		if s.Page != PageLaunch {
-			t.Fatal("状态未初始化")
+// TestTitleBarReservesRoomForNativeControls 验证标题栏按 c.TitleBar() 给系统窗口控件让位：
+// 全屏（占位为零）时品牌从默认左留白开始，macOS 信号灯占左侧、Windows 按钮占右侧时内容避开，
+// 标题胶囊始终居中且不被右侧按钮遮挡；视图不再自绘信号灯。
+func TestTitleBarReservesRoomForNativeControls(t *testing.T) {
+	s := testState(PageLaunch)
+	tt := ui.NewTester(s.View, 850, 500)
+	title := s.titleText()
+	cases := []struct {
+		name  string
+		bar   ui.TitleBar
+		left  int
+		right int
+	}{
+		{"fullscreen", ui.TitleBar{}, titleBarPadLeft, 0},
+		{"macOS", ui.TitleBar{Height: 44, Left: 78, Bottom: 29}, 78 + titleBarControlsGap, 0},
+		{"Windows", ui.TitleBar{Height: 44, Right: 138, Bottom: 44}, titleBarPadLeft, 138},
+	}
+	for _, tc := range cases {
+		tt.SetTitleBar(tc.bar)
+		img := tt.Image()
+		if img == nil {
+			t.Fatalf("%s: 标题栏无头渲染失败", tc.name)
 		}
-		tt := ui.NewTester(s.View, 850, 500)
-		if img := tt.Image(); img == nil || img.Bounds().Dx() != 850 || img.Bounds().Dy() != 500 {
-			t.Fatalf("isDarwin=%v 标题栏无头渲染失败", darwin)
+		// 视图不再自绘信号灯：旧位置 (24,22) 不应再是亮红色。
+		if got := img.RGBAAt(24, 22); got.R == 255 && got.G == 95 && got.B == 87 {
+			t.Fatalf("%s: 标题栏仍自绘 macOS 信号灯", tc.name)
+		}
+		if got := brandLeftEdge(img); got != tc.left {
+			t.Fatalf("%s: 品牌印标左缘 = %d，want %d", tc.name, got, tc.left)
+		}
+		rect, ok := tt.Find(title)
+		if !ok {
+			t.Fatalf("%s: 找不到标题胶囊 %q", tc.name, title)
+		}
+		if center := rect.X + rect.W/2; center < 420 || center > 430 {
+			t.Fatalf("%s: 标题胶囊中心 x = %.1f，应位于窗口中央", tc.name, center)
+		}
+		if rect.X+rect.W > float32(850-tc.right) {
+			t.Fatalf("%s: 标题胶囊右缘 %.1f 侵入了右侧控件占位 %d", tc.name, rect.X+rect.W, tc.right)
 		}
 	}
+}
+
+// brandLeftEdge 返回标题栏内草字印标（若草绿）最左侧的像素横坐标。
+func brandLeftEdge(img *image.RGBA) int {
+	for x := 0; x < img.Bounds().Dx(); x++ {
+		for y := 0; y < titleBarHeight; y++ {
+			c := img.RGBAAt(x, y)
+			if (ui.Color{R: c.R, G: c.G, B: c.B, A: c.A}) == brandSealColor {
+				return x
+			}
+		}
+	}
+	return -1
 }
 
 func TestThemeOptionsOrderAndLabels(t *testing.T) {
@@ -523,17 +558,71 @@ func TestTasksPageRendersCancelAndRetryButtons(t *testing.T) {
 	}
 }
 
-func TestMultiplayerPageShowsDevelopingPlaceholder(t *testing.T) {
+func TestInstancesPageShowsMetadataProblems(t *testing.T) {
+	for _, lang := range []string{i18n.LangChinese, i18n.LangEnglish} {
+		s := testState(PageInstances)
+		s.Tr = i18n.New(lang)
+		s.InstanceProblems = []string{"broken: instance: parse failed"}
+		tester := ui.NewTester(s.View, 850, 900)
+		if _, ok := tester.Find(s.tr(i18n.InstancesProblemsHint)); !ok {
+			t.Fatalf("实例页缺少损坏提示 (%s)", lang)
+		}
+		if _, ok := tester.Find("broken: instance: parse failed"); !ok {
+			t.Fatalf("实例页缺少具体错误 (%s)", lang)
+		}
+	}
+}
+
+func TestMultiplayerPageShowsLobbyServersAndActions(t *testing.T) {
 	for _, lang := range []string{i18n.LangChinese, i18n.LangEnglish} {
 		s := testState(PageMultiplayer)
 		s.Tr = i18n.New(lang)
-		tester := ui.NewTester(s.View, 850, 500)
+		tester := ui.NewTester(s.View, 850, 900)
 		if tester.Image() == nil {
 			t.Fatalf("联机页 %s 渲染失败", lang)
 		}
-		want := i18n.New(lang).T(i18n.MultiplayerDeveloping)
-		if _, ok := tester.Find(want); !ok {
-			t.Fatalf("联机页 %s 未显示占位文案 %q", lang, want)
+		tr := i18n.New(lang)
+		for _, want := range []string{
+			tr.T(i18n.ToolsLobbyTitle),
+			tr.T(i18n.ToolsServers),
+			"main",
+			"localhost:25565",
+			tr.T(i18n.ActionTunnel),
+			tr.T(i18n.ToolsRoomTitle),
+			tr.T(i18n.ToolsRoomHint),
+			tr.T(i18n.ActionAdd),
+			tr.T(i18n.ActionPing),
+		} {
+			if _, ok := tester.Find(want); !ok {
+				t.Fatalf("联机页 %s 缺少文案 %q", lang, want)
+			}
 		}
+	}
+}
+
+func TestImportSettingsConfirmLabelsDifferFromTrigger(t *testing.T) {
+	s := testState(PageSetupMisc)
+	s.Commands.SelectFile = func(context.Context) (string, error) { return "/tmp/kusa-settings.json", nil }
+	tr := s.Tr
+	tt := ui.NewTester(s.View, 850, 1800)
+	if err := tt.Click(tr.T(i18n.SettingsImportConfig)); err != nil {
+		t.Fatalf("点击导入设置触发按钮: %v", err)
+	}
+	tt.Frame()
+	if s.confirm == nil {
+		t.Fatal("点击后未打开确认弹窗")
+	}
+	if s.confirm.Title != tr.T(i18n.SettingsImportConfigConfirmTitle) || s.confirm.ConfirmLabel != tr.T(i18n.ModalConfirm) {
+		t.Fatalf("弹窗文案 = %q / %q", s.confirm.Title, s.confirm.ConfirmLabel)
+	}
+	if s.confirm.Title == tr.T(i18n.SettingsImportConfig) || s.confirm.ConfirmLabel == tr.T(i18n.SettingsImportConfig) {
+		t.Fatalf("弹窗标题或确认按钮与页面按钮文案重复: %q", tr.T(i18n.SettingsImportConfig))
+	}
+	if err := tt.Click(tr.T(i18n.ModalConfirm)); err != nil {
+		t.Fatalf("点击弹窗确认按钮: %v", err)
+	}
+	tt.Frame()
+	if s.confirm != nil {
+		t.Fatal("确认后弹窗未关闭")
 	}
 }

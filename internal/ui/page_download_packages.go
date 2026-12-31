@@ -21,7 +21,7 @@ const packageGamePageSize = 12
 // isLoaderPackagePage 判断是否安装包分组下的加载器页面。
 func isLoaderPackagePage(p Page) bool {
 	switch p {
-	case PageDownloadOptiFine, PageDownloadForge, PageDownloadNeoForge, PageDownloadCleanroom,
+	case PageDownloadOptiFine, PageDownloadForge, PageDownloadNeoForge,
 		PageDownloadFabric, PageDownloadLegacyFabric, PageDownloadLabyMod, PageDownloadLiteLoader:
 		return true
 	default:
@@ -38,8 +38,6 @@ func packageLoaderID(p Page) string {
 		return "forge"
 	case PageDownloadNeoForge:
 		return "neoforge"
-	case PageDownloadCleanroom:
-		return "cleanroom"
 	case PageDownloadFabric:
 		return "fabric"
 	case PageDownloadLegacyFabric:
@@ -70,8 +68,6 @@ func packageLoaderMeta(loaderID string) (titleKey, introKey i18n.Key, website st
 		return i18n.NavDownloadLiteLoader, i18n.DownloadLiteLoaderIntro, "https://www.liteloader.com"
 	case "labymod":
 		return i18n.NavDownloadLabyMod, i18n.DownloadLabyModIntro, "https://labymod.net"
-	case "cleanroom":
-		return i18n.NavDownloadCleanroom, i18n.DownloadCleanroomIntro, "https://cleanroommc.com/zh/"
 	default:
 		return "", "", ""
 	}
@@ -272,13 +268,6 @@ func (s *State) viewLoaderPackagePage(c *ui.Context) {
 			}
 		})
 	})
-	if loaderID == "cleanroom" {
-		uiCard(c, s.tr(i18n.DownloadNoAvailableVersion), func() {
-			uiHint(c, s.tr(i18n.DownloadLoaderUnsupported))
-		})
-		return
-	}
-
 	if packageLoaderIsFlat(loaderID) {
 		s.ensurePackageVersions(loaderID, "")
 		uiCard(c, fmt.Sprintf(s.tr(i18n.DownloadAllVersions), len(s.packageVersions)), func() {
@@ -420,7 +409,7 @@ func (s *State) saveLoaderPackage(loaderID, gameVersion, version string) {
 	}, nil)
 }
 
-// openMinecraftChangelog 用 Minecraft Wiki 搜索打开版本更新日志，对应 PCL CE 的更新日志按钮。
+// openMinecraftChangelog 用 Minecraft Wiki 搜索打开版本更新日志。
 func (s *State) openMinecraftChangelog(versionID string) {
 	target := "https://minecraft.wiki/w/Special:Search?search=" + url.QueryEscape("Java Edition "+strings.TrimSpace(versionID))
 	s.openURL(target)

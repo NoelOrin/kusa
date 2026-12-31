@@ -185,7 +185,7 @@ func (c *Client) File(ctx context.Context, s Source, projectID, fileID string) (
 }
 
 // LatestCompatibleFile 返回项目最新发布且声明支持 gameVersion 的文件。
-// 与 PCL CE 附加项选择一致，按发布时间倒序取第一个匹配版本。
+// 按发布时间倒序取第一个匹配版本。
 func (c *Client) LatestCompatibleFile(ctx context.Context, s Source, projectID, gameVersion string) (File, error) {
 	if gameVersion == "" {
 		return File{}, fmt.Errorf("comp: 选择兼容文件需要游戏版本: %w", ErrInvalid)

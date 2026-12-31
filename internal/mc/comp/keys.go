@@ -3,69 +3,26 @@ package comp
 import (
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
-	"os"
-	"strings"
 
-	"github.com/NoelOrin/kusa/internal/store"
+	"github.com/NoelOrin/kusa/internal/secrets"
 )
 
-// KeyProvider 从 secrets/ 读取 CurseForge API key（OS 密钥环或加密文件）。
+// KeyProvider 提供 CurseForge API Key，来自构建注入密钥而非用户配置。
 type KeyProvider interface {
-	// CurseForgeAPIKey 返回可用的 key；未配置时返回 ErrAPIKeyMissing。
+	// CurseForgeAPIKey 返回可用的 key；未内置时返回 ErrAPIKeyMissing。
 	CurseForgeAPIKey(ctx context.Context) (string, error)
 }
 
-// KeyProtector 是凭据加解密的窄接口，与 platform.KeyProtector 签名一致。
-type KeyProtector interface {
-	Protect(plaintext []byte) ([]byte, error)
-	Unprotect(ciphertext []byte) ([]byte, error)
-}
+// BuiltinKeyProvider 从构建注入密钥（或开发环境变量 KUSA_CURSEFORGE_API_KEY）读取 CurseForge API Key。
+type BuiltinKeyProvider struct{}
 
-// SecretKeyProvider 是基于 store.PutSecret/GetSecret 的 CurseForge API key 存取实现。
-type SecretKeyProvider struct {
-	dir       string
-	protector KeyProtector
-}
-
-// NewSecretKeyProvider 构造读写 dir 下加密凭据的 KeyProvider。
-func NewSecretKeyProvider(dir string, protector KeyProtector) *SecretKeyProvider {
-	return &SecretKeyProvider{dir: dir, protector: protector}
-}
-
-// CurseForgeAPIKey 读取并解密 CurseForge API key；文件不存在或为空返回 ErrAPIKeyMissing。
-func (p *SecretKeyProvider) CurseForgeAPIKey(ctx context.Context) (string, error) {
-	if p.protector == nil {
-		return "", fmt.Errorf("comp: 读取 CurseForge API key: %w", store.ErrUnsupported)
+// CurseForgeAPIKey 返回构建注入的 key；缺失时返回 ErrAPIKeyMissing。
+func (BuiltinKeyProvider) CurseForgeAPIKey(context.Context) (string, error) {
+	if key := secrets.CurseForgeAPIKeyValue(); key != "" {
+		return key, nil
 	}
-	raw, err := store.GetSecret(ctx, p.dir, p.protector, SecretCurseForgeAPIKey)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("comp: 读取 CurseForge API key: %w", ErrAPIKeyMissing)
-		}
-		return "", fmt.Errorf("comp: 读取 CurseForge API key: %w", err)
-	}
-	key := strings.TrimSpace(string(raw))
-	if key == "" {
-		return "", fmt.Errorf("comp: CurseForge API key 为空: %w", ErrAPIKeyMissing)
-	}
-	return key, nil
-}
-
-// SetCurseForgeAPIKey 加密写入 CurseForge API key；空白 key 返回 ErrInvalid。
-func (p *SecretKeyProvider) SetCurseForgeAPIKey(ctx context.Context, key string) error {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return fmt.Errorf("comp: CurseForge API key 不能为空: %w", ErrInvalid)
-	}
-	if p.protector == nil {
-		return fmt.Errorf("comp: 写入 CurseForge API key: %w", store.ErrUnsupported)
-	}
-	if err := store.PutSecret(ctx, p.dir, p.protector, SecretCurseForgeAPIKey, []byte(key)); err != nil {
-		return fmt.Errorf("comp: 写入 CurseForge API key: %w", err)
-	}
-	return nil
+	return "", fmt.Errorf("comp: 当前构建未内置 CurseForge API key: %w", ErrAPIKeyMissing)
 }
 
 // Murmur2Fingerprint 计算 CurseForge 文件指纹：seed=1 的 MurmurHash2，取 31 位非负值。

@@ -136,7 +136,7 @@ func ParseStatus(payload []byte) (Status, error) {
 		} `json:"modinfo"`
 	}
 	if err := json.Unmarshal(payload, &raw); err != nil {
-		return Status{}, fmt.Errorf("%w: %v", ErrBadResponse, err)
+		return Status{}, fmt.Errorf("%w: %w", ErrBadResponse, err)
 	}
 	if raw.Version == nil {
 		return Status{}, fmt.Errorf("%w: 缺少 version 字段", ErrBadResponse)
@@ -194,15 +194,15 @@ func ParseLegacyStatus(payload []byte) (Status, error) {
 	}
 	protocol, err := strconv.Atoi(strings.TrimSpace(fields[1]))
 	if err != nil {
-		return Status{}, fmt.Errorf("%w: 旧版协议号无效: %v", ErrBadResponse, err)
+		return Status{}, fmt.Errorf("%w: 旧版协议号无效: %w", ErrBadResponse, err)
 	}
 	online, err := strconv.Atoi(strings.TrimSpace(fields[4]))
 	if err != nil {
-		return Status{}, fmt.Errorf("%w: 旧版在线人数无效: %v", ErrBadResponse, err)
+		return Status{}, fmt.Errorf("%w: 旧版在线人数无效: %w", ErrBadResponse, err)
 	}
 	maxPlayers, err := strconv.Atoi(strings.TrimSpace(fields[5]))
 	if err != nil {
-		return Status{}, fmt.Errorf("%w: 旧版最大人数无效: %v", ErrBadResponse, err)
+		return Status{}, fmt.Errorf("%w: 旧版最大人数无效: %w", ErrBadResponse, err)
 	}
 	return Status{
 		Version:       fields[2],

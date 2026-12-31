@@ -41,8 +41,8 @@ func (s *State) sidebarLaunch(c *ui.Context) {
 				name := s.tr(i18n.SetupNoInstance)
 				if inst, ok := s.selectedInstanceView(); ok {
 					name = inst.Name
-					if inst.VersionID != "" {
-						title += " · " + inst.VersionID
+					if line := instanceVersionLine(inst); line != "" {
+						title += " · " + line
 					}
 				}
 				instBtn := ui.ButtonBase(c).Row().Grow(1).Basis(0).AlignItems(ui.Center).Gap(6).

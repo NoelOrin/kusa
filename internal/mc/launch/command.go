@@ -2,6 +2,7 @@ package launch
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"runtime"
 	"strconv"
@@ -59,6 +60,8 @@ type Options struct {
 	LogDir string
 	// SessionID 是会话标识；空时由 NewSession 生成。
 	SessionID string
+	// Log 是可选的结构化日志器。
+	Log *slog.Logger
 }
 
 // Command 是可执行命令：程序路径与参数分开，交给 exec 而不是拼成字符串。

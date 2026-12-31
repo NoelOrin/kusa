@@ -65,7 +65,7 @@ func windowsDesktopShortcut(ctx context.Context, spec ShortcutSpec) error {
 }
 
 // darwinDesktopShortcut 为 .app 应用包在桌面创建 Finder 别名（符号链接）。
-func darwinDesktopShortcut(ctx context.Context, spec ShortcutSpec) error {
+func darwinDesktopShortcut(spec ShortcutSpec) error {
 	if err := guardOS("darwin"); err != nil {
 		return err
 	}

@@ -8,6 +8,33 @@ import (
 	"testing"
 )
 
+func TestMigrateV1ExposesLegacyInstanceMeta(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "state.db")
+	legacy := `{"schemaVersion":1,"nextID":3,"categories":[{"id":1,"name":"生存"}],"instanceCategories":{"one":1},"favorites":[{"kind":"instance","projectID":"one","addedAt":1},{"kind":"mod","projectID":"p","addedAt":2}]}`
+	if err := os.WriteFile(path, []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	cats, favs := s.TakeLegacyInstanceMeta()
+	if cats["one"] != "生存" {
+		t.Fatalf("实例分类未迁移: %+v", cats)
+	}
+	if len(favs) != 1 || favs[0].ProjectID != "one" {
+		t.Fatalf("实例收藏未迁移: %+v", favs)
+	}
+	if rest, err := s.Favorites(ctx, ""); err != nil || len(rest) != 1 || rest[0].Kind != "mod" {
+		t.Fatalf("非实例收藏不应丢失或保留实例收藏: %+v %v", rest, err)
+	}
+	if c2, f2 := s.TakeLegacyInstanceMeta(); len(c2) != 0 || len(f2) != 0 {
+		t.Fatalf("legacy 数据应只交付一次: %+v %+v", c2, f2)
+	}
+}
+
 func TestOpenMigrateIdempotent(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "state.db")
@@ -59,21 +86,17 @@ func TestCategoriesAndInstanceCategory(t *testing.T) {
 		t.Fatalf("Categories() = %v, %v", cats, err)
 	}
 
-	if err := s.SetInstanceCategory(ctx, "1.21-fabric", "已完成"); err != nil {
-		t.Fatalf("SetInstanceCategory() 出错: %v", err)
+	if err := s.RenameCategory(ctx, "游玩中", "主玩"); err != nil {
+		t.Fatalf("RenameCategory() 出错: %v", err)
 	}
-	got, err := s.InstanceCategory(ctx, "1.21-fabric")
-	if err != nil || got != "已完成" {
-		t.Fatalf("InstanceCategory() = %q, %v", got, err)
+	if err := s.RenameCategory(ctx, "主玩", "已完成"); err == nil {
+		t.Fatal("重命名为已存在分类名应报错")
 	}
-	if err := s.SetInstanceCategory(ctx, "1.21-fabric", "不存在"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("未知分类应返回 ErrNotFound, got %v", err)
+	if err := s.DeleteCategory(ctx, "主玩"); err != nil {
+		t.Fatalf("DeleteCategory() 出错: %v", err)
 	}
-	if err := s.SetInstanceCategory(ctx, "1.21-fabric", ""); err != nil {
-		t.Fatalf("清空分类出错: %v", err)
-	}
-	if got, err := s.InstanceCategory(ctx, "1.21-fabric"); err != nil || got != "" {
-		t.Fatalf("清空后 InstanceCategory() = %q, %v", got, err)
+	if err := s.DeleteCategory(ctx, "不存在"); err == nil {
+		t.Fatal("删除不存在的分类应报错")
 	}
 }
 

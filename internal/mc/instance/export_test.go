@@ -3,6 +3,7 @@ package instance
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -14,7 +15,7 @@ func TestExportZipContentsByOptions(t *testing.T) {
 	if _, err := m.Create(context.Background(), Instance{Name: "exp", VersionID: "1.20.4", Isolated: true}); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(m.InstancesRoot, "exp")
+	dir := filepath.Join(m.VersionsRoot(), "exp")
 	for _, rel := range []string{
 		"saves/World/level.dat",
 		"mods/example.jar",
@@ -48,7 +49,7 @@ func TestExportProgressSerialized(t *testing.T) {
 	if _, err := m.Create(context.Background(), Instance{Name: "exp", VersionID: "1.20.4", Isolated: true}); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(m.InstancesRoot, "exp")
+	dir := filepath.Join(m.VersionsRoot(), "exp")
 	for i := 0; i < 20; i++ {
 		path := filepath.Join(dir, "mods", string(rune('a'+i))+".jar")
 		if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
@@ -87,7 +88,7 @@ func TestExportCancelRemovesPart(t *testing.T) {
 	if _, err := m.Create(context.Background(), Instance{Name: "exp", VersionID: "1.20.4", Isolated: true}); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(m.InstancesRoot, "exp")
+	dir := filepath.Join(m.VersionsRoot(), "exp")
 	for i := 0; i < 50; i++ {
 		if err := os.WriteFile(filepath.Join(dir, "f"+string(rune('a'+i%26))+string(rune('0'+i/26))+".txt"), []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
@@ -147,5 +148,5 @@ func assertNotContains(t *testing.T, names []string, unwanted ...string) {
 }
 
 func isCanceled(err error) bool {
-	return err != nil && (err == context.Canceled || containsSubstring(err.Error(), "canceled"))
+	return err != nil && (errors.Is(err, context.Canceled) || containsSubstring(err.Error(), "canceled"))
 }

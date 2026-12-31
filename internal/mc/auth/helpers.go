@@ -1,8 +1,6 @@
 package auth
 
 import (
-	"fmt"
-	"net/url"
 	"strings"
 )
 
@@ -23,13 +21,4 @@ func isLoopbackHost(host string) bool {
 	default:
 		return false
 	}
-}
-
-// validateLoopbackURL 校验本地回环回调地址（仅允许 http）。
-func validateLoopbackURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "http" || u.Host == "" || !isLoopbackHost(u.Hostname()) {
-		return nil, fmt.Errorf("auth: 回调地址 %q 不是回环 http 地址", raw)
-	}
-	return u, nil
 }

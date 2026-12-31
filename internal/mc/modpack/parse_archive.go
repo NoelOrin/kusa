@@ -18,7 +18,7 @@ type hmclManifest struct {
 func parseHMCL(a *packArchive) (Manifest, error) {
 	var raw hmclManifest
 	if err := decodeEntry(a.entries["modpack.json"], &raw); err != nil {
-		return Manifest{}, fmt.Errorf("%w: 解析 HMCL modpack.json 失败: %v", ErrInvalidPack, err)
+		return Manifest{}, fmt.Errorf("%w: 解析 HMCL modpack.json 失败: %w", ErrInvalidPack, err)
 	}
 	if strings.TrimSpace(raw.GameVersion) == "" {
 		return Manifest{}, fmt.Errorf("%w: HMCL 整合包缺少 gameVersion", ErrInvalidPack)
@@ -58,7 +58,7 @@ func parseArchive(a *packArchive) (Manifest, error) {
 	}
 	var ver rawArchiveVersion
 	if err := decodeEntry(a.entries[versionFile], &ver); err != nil {
-		return Manifest{}, fmt.Errorf("%w: 解析版本 json 失败: %v", ErrInvalidPack, err)
+		return Manifest{}, fmt.Errorf("%w: 解析版本 json 失败: %w", ErrInvalidPack, err)
 	}
 	mcVersion := ver.InheritsFrom
 	if mcVersion == "" {

@@ -278,7 +278,7 @@ func parseFileDialogFilter(filter string) []string {
 // isAlphaNum 判断扩展名字符串是否只含字母与数字。
 func isAlphaNum(s string) bool {
 	for _, r := range s {
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
 			return false
 		}
 	}

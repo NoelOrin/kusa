@@ -51,7 +51,7 @@ func TestExecuteDownloadsAndExtractsNatives(t *testing.T) {
 	var hits int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&hits, 1)
-		w.Write(jar)
+		_, _ = w.Write(jar)
 	}))
 	defer srv.Close()
 

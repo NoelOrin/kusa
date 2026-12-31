@@ -15,7 +15,7 @@ func TestCopyDuplicatesInstanceAndMetadata(t *testing.T) {
 	if _, err := m.Create(context.Background(), Instance{Name: "src", VersionID: "1.20.4", Isolated: true, MemoryMB: 4096}); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(m.InstancesRoot, "src")
+	dir := filepath.Join(m.VersionsRoot(), "src")
 	modPath := filepath.Join(dir, "mods", "a.jar")
 	if err := os.WriteFile(modPath, []byte("mod"), 0o644); err != nil {
 		t.Fatal(err)
@@ -25,10 +25,10 @@ func TestCopyDuplicatesInstanceAndMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Copy: %v", err)
 	}
-	if got.Name != "dst" || got.VersionID != "1.20.4" || got.MemoryMB != 4096 {
+	if got.Name != "dst" || got.VersionID != "dst" || got.MemoryMB != 4096 {
 		t.Fatalf("复制结果 = %+v", got)
 	}
-	if _, err := os.Stat(filepath.Join(m.InstancesRoot, "dst", "mods", "a.jar")); err != nil {
+	if _, err := os.Stat(filepath.Join(m.VersionsRoot(), "dst", "mods", "a.jar")); err != nil {
 		t.Fatalf("文件未复制: %v", err)
 	}
 	meta, err := m.Get(context.Background(), "dst")
@@ -47,7 +47,7 @@ func TestCopyDuplicatesInstanceAndMetadata(t *testing.T) {
 	if _, err := m.Copy(context.Background(), "missing", "dst2"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("来源不存在应返回 ErrNotFound，得到 %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(m.InstancesRoot, "dst2")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(m.VersionsRoot(), "dst2")); !os.IsNotExist(err) {
 		t.Fatal("失败时不应留下目标目录")
 	}
 }
@@ -61,13 +61,13 @@ func TestCopyRejectsSymlinks(t *testing.T) {
 	if err := os.WriteFile(target, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, filepath.Join(m.InstancesRoot, "src", "link.txt")); err != nil {
+	if err := os.Symlink(target, filepath.Join(m.VersionsRoot(), "src", "link.txt")); err != nil {
 		t.Skipf("当前环境不支持符号链接: %v", err)
 	}
 	if _, err := m.Copy(context.Background(), "src", "dst"); err == nil {
 		t.Fatal("含符号链接的实例应拒绝复制")
 	}
-	if _, err := os.Stat(filepath.Join(m.InstancesRoot, "dst")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(m.VersionsRoot(), "dst")); !os.IsNotExist(err) {
 		t.Fatal("复制失败不应留下目标目录")
 	}
 }
@@ -77,7 +77,7 @@ func TestImportArchiveRoundTrip(t *testing.T) {
 	if _, err := m.Create(context.Background(), Instance{Name: "pack", VersionID: "1.20.4", Isolated: true, MemoryMB: 2048}); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(m.InstancesRoot, "pack")
+	dir := filepath.Join(m.VersionsRoot(), "pack")
 	for _, rel := range []string{"mods/a.jar", "config/options.txt", "saves/World/level.dat"} {
 		p := filepath.Join(dir, rel)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -99,11 +99,11 @@ func TestImportArchiveRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportArchive: %v", err)
 	}
-	if got.Name != "pack" || got.VersionID != "1.20.4" || got.MemoryMB != 2048 {
+	if got.Name != "pack" || got.VersionID != "pack" || got.MemoryMB != 2048 {
 		t.Fatalf("导入结果 = %+v", got)
 	}
 	for _, rel := range []string{"instance.json", "mods/a.jar", "config/options.txt", "saves/World/level.dat"} {
-		if _, err := os.Stat(filepath.Join(m.InstancesRoot, "pack", rel)); err != nil {
+		if _, err := os.Stat(filepath.Join(m.VersionsRoot(), "pack", rel)); err != nil {
 			t.Fatalf("导入缺少 %s: %v", rel, err)
 		}
 	}
@@ -151,10 +151,10 @@ func TestImportArchiveSupportsWrappedRootAndDerivesMissingName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportArchive: %v", err)
 	}
-	if got.Name != "wrapped" || got.VersionID != "1.21.1" {
+	if got.Name != "wrapped" || got.VersionID != "wrapped" {
 		t.Fatalf("导入结果 = %+v", got)
 	}
-	if _, err := os.Stat(filepath.Join(m.InstancesRoot, "wrapped", "mods", "b.jar")); err != nil {
+	if _, err := os.Stat(filepath.Join(m.VersionsRoot(), "wrapped", "mods", "b.jar")); err != nil {
 		t.Fatalf("嵌套目录内文件未导入: %v", err)
 	}
 
@@ -182,7 +182,7 @@ func TestImportArchiveRejectsTraversalAndInvalidArchive(t *testing.T) {
 	if _, err := m.ImportArchive(context.Background(), dest); err == nil {
 		t.Fatal("越界条目应被拒绝")
 	}
-	if _, err := os.Stat(filepath.Join(m.InstancesRoot, "..", "evil.txt")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(m.VersionsRoot(), "..", "evil.txt")); !os.IsNotExist(err) {
 		t.Fatal("越界条目不应写到实例根目录之外")
 	}
 

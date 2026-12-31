@@ -16,8 +16,6 @@ var errActionUnavailable = errors.New("ui: action unavailable")
 type InstallRequest struct {
 	// InstanceName 是安装完成后创建的实例名。
 	InstanceName string
-	// InstanceLocation 是实例父文件夹；空表示使用默认实例根目录。
-	InstanceLocation string
 	// VersionID 是 Minecraft 游戏版本。
 	VersionID string
 	// Isolated 表示是否启用版本隔离。
@@ -81,12 +79,6 @@ type Commands struct {
 	ListInstallAddonFiles func(ctx context.Context, kind, gameVersion string) ([]InstallAddonFileView, error)
 	// InstanceRoot 返回实例根目录，用于安装页显示实例位置。
 	InstanceRoot func() string
-	// InstanceRoots 返回默认与额外登记的全部实例文件夹。
-	InstanceRoots func() []string
-	// SelectFolder 弹出系统文件夹选择框；取消时返回空字符串。
-	SelectFolder func(ctx context.Context) (string, error)
-	// AddInstanceRoot 登记一个包含实例子目录的文件夹。
-	AddInstanceRoot func(ctx context.Context, dir string) error
 	// ListPackageVersions 返回安装包页面的版本列表；gameVersion 为空时返回与游戏版本无关的安装器列表。
 	ListPackageVersions func(ctx context.Context, loaderID, gameVersion string) ([]PackageVersionView, error)
 	// SaveMinecraftVersion 弹窗选择目录并另存版本清单与客户端核心 jar。
@@ -128,7 +120,7 @@ type Commands struct {
 	// UpdateCompMod 下载并替换实例中的模组文件到指定新版本。
 	UpdateCompMod func(ctx context.Context, instance, oldFileName, source, projectID, fileID string) error
 	// InstallComp 下载资源项目文件（含必需依赖）到实例或导入整合包。
-	InstallComp func(ctx context.Context, source, projectType, projectID, fileID, instance, gameVersion, loader string) error
+	InstallComp func(ctx context.Context, req CompInstallRequest) error
 	// ListAccounts 返回账号列表与当前活跃账号 ID。
 	ListAccounts func(ctx context.Context) ([]AccountView, string, error)
 	// LoginAccount 登录账号并返回账号视图。
@@ -169,6 +161,20 @@ type Commands struct {
 	CopyInstance func(ctx context.Context, from, to string) error
 	// RefreshInstances 刷新实例列表快照，供后台导入完成后调用。
 	RefreshInstances func(ctx context.Context) error
+	// InstancesDirty 返回实例快照是否需要由 UI 线程重新拉取。
+	InstancesDirty func() bool
+	// CreateInstanceCategory 新建自定义实例分类。
+	CreateInstanceCategory func(ctx context.Context, name string) error
+	// RenameInstanceCategory 重命名自定义实例分类（实例归属保留）。
+	RenameInstanceCategory func(ctx context.Context, from, to string) error
+	// DeleteInstanceCategory 删除自定义实例分类（成员回到未分类）。
+	DeleteInstanceCategory func(ctx context.Context, name string) error
+	// SetInstanceCategory 设置实例所属分类名；空字符串表示移出分类。
+	SetInstanceCategory func(ctx context.Context, instance, category string) error
+	// ToggleInstanceFavorite 切换实例是否属于收藏夹。
+	ToggleInstanceFavorite func(ctx context.Context, name string) error
+	// SetInstanceHidden 设置实例是否隐藏。
+	SetInstanceHidden func(ctx context.Context, name string, hidden bool) error
 	// ListSaves 返回实例的存档列表。
 	ListSaves func(ctx context.Context, instance string) ([]SaveView, error)
 	// ImportSave 从目录或 zip 导入存档到实例。
@@ -179,12 +185,42 @@ type Commands struct {
 	TrashSave func(ctx context.Context, instance, id string) error
 	// ExportSave 把实例的指定存档导出为 zip。
 	ExportSave func(ctx context.Context, instance, id, dest string) error
+	// RenameSave 重命名存档。
+	RenameSave func(ctx context.Context, instance, id, newName string) error
+	// CopySave 复制存档。
+	CopySave func(ctx context.Context, instance, id, newName string) error
+	// ListInstancePacks 返回实例的资源包或光影包列表。
+	ListInstancePacks func(ctx context.Context, instance, kind string) (PackListView, error)
+	// ImportInstancePack 导入资源包或光影包。
+	ImportInstancePack func(ctx context.Context, instance, kind, path string) error
+	// ReinstallInstance 重装实例版本核心并把加载器更新到最新。
+	ReinstallInstance func(ctx context.Context, instance string) error
+	// ListInstanceScreenshots 列出实例 screenshots 目录下的截图。
+	ListInstanceScreenshots func(ctx context.Context, instance string) (ScreenshotListView, error)
+	// ReadInstanceScreenshot 读取实例截图 PNG 字节。
+	ReadInstanceScreenshot func(ctx context.Context, instance, file string) ([]byte, error)
+	// DeleteInstanceScreenshot 删除实例截图。
+	DeleteInstanceScreenshot func(ctx context.Context, instance, file string) error
+	// DeleteInstancePack 删除资源包或光影包。
+	DeleteInstancePack func(ctx context.Context, instance, kind, name string) error
+	// ListSaveDatapacks 返回存档的数据包列表。
+	ListSaveDatapacks func(ctx context.Context, instance, id string) ([]SaveDatapackView, error)
+	// ImportSaveDatapack 导入数据包到存档。
+	ImportSaveDatapack func(ctx context.Context, instance, id, path string) error
+	// DeleteSaveDatapack 删除存档的数据包。
+	DeleteSaveDatapack func(ctx context.Context, instance, id, name string) error
 	// ListJava 返回探测到的 Java 运行时。
 	ListJava func(ctx context.Context) ([]JavaView, error)
 	// InstallJava 下载并安装指定主版本的 Java，返回运行时。
 	InstallJava func(ctx context.Context, major int) (JavaView, error)
+	// AddJava 校验并登记手动添加的 Java 可执行文件。
+	AddJava func(ctx context.Context, path string) (JavaView, error)
+	// RemoveJava 删除托管的 Java 安装，或移除手动添加的 Java 条目。
+	RemoveJava func(ctx context.Context, path string) error
 	// SnapshotTasks 返回任务与速度快照（每帧读取，不发事件）。
 	SnapshotTasks func() TaskSnapshotView
+	// CleanProcesses 清理残留的游戏进程。
+	CleanProcesses func(ctx context.Context) error
 	// CancelTask 取消指定后台任务。
 	CancelTask func(ctx context.Context, id int64) error
 	// RetryTask 重试失败或已取消的后台任务。
@@ -197,8 +233,10 @@ type Commands struct {
 	KillLaunch func(ctx context.Context, instance string) error
 	// ExportStack 导出指定实例运行中游戏的 Java 线程栈到目标路径。
 	ExportStack func(ctx context.Context, instance, dest string) error
-	// ExportCrashReport 导出崩溃报告（.txt 或 .zip）到目标路径。
-	ExportCrashReport func(ctx context.Context, req CrashReportRequest, dest string) error
+	// ExportCrashReport 将崩溃日志保存为单个文本文件并返回路径。
+	ExportCrashReport func(ctx context.Context, req CrashReportRequest) (string, error)
+	// CopyCrashReport 把完整崩溃日志写入剪贴板。
+	CopyCrashReport func(ctx context.Context, req CrashReportRequest) error
 	// ExportSettings 导出当前启动器设置 JSON 到目标路径。
 	ExportSettings func(ctx context.Context, dest string) error
 	// ImportSettings 从 JSON 文件导入设置并应用。
@@ -211,8 +249,6 @@ type Commands struct {
 	ReadTextFile func(ctx context.Context, path string) (string, error)
 	// CreateInstance 新建实例。
 	CreateInstance func(ctx context.Context, name, versionID string) error
-	// CreateInstanceAt 在指定实例文件夹（空为默认根）新建实例。
-	CreateInstanceAt func(ctx context.Context, name, versionID, location string) error
 	// SelectSavePath 弹出保存文件对话框并返回路径。
 	SelectSavePath func(ctx context.Context, defaultName string) (string, error)
 	// SaveSettings 保存设置。
@@ -251,12 +287,10 @@ type Commands struct {
 	StopTunnel func(ctx context.Context) error
 	// TunnelStatus 返回当前组网运行状态与网络名。
 	TunnelStatus func(ctx context.Context) (TunnelView, error)
-	// JoinRoom 加入房间；未接入外部房间服务时返回明确错误。
-	JoinRoom func(ctx context.Context, code string) error
+	// SaveTunnelSettings 保存 EasyTier 组网设置（网络密钥、可执行文件路径）；空值保持原值。
+	SaveTunnelSettings func(ctx context.Context, key, binary string) error
 	// ExportLogs 导出日志到指定路径。
 	ExportLogs func(ctx context.Context, path string) error
-	// CleanProcesses 清理残留的游戏进程。
-	CleanProcesses func(ctx context.Context) error
 	// CheckUpdate 按指定渠道立即检查一次更新并返回结果。
 	CheckUpdate func(ctx context.Context, channel string) (UpdateView, error)
 	// ApplyUpdate 下载、校验并安装最近检查到的可用更新。
@@ -267,10 +301,14 @@ type Commands struct {
 	CopyText func(ctx context.Context, text string) error
 }
 
-// TunnelView 是组网运行态的只读快照。
+// TunnelView 是组网运行态与配置的只读快照。
 type TunnelView struct {
 	Running bool
 	Network string
+	// KeySet 表示已保存 EasyTier 网络密钥。
+	KeySet bool
+	// Binary 是已保存的 easytier-core 路径；空表示从 PATH 查找。
+	Binary string
 }
 
 // SessionView 是运行中游戏会话的只读快照。
@@ -299,6 +337,8 @@ type CrashReportRequest struct {
 	Evidence []string
 	// LogPath 是会话日志路径。
 	LogPath string
+	// CrashReportPath 是游戏生成的崩溃报告路径；没有时为空。
+	CrashReportPath string
 }
 
 // FeedbackItemView 是一条仓库反馈（issue）的只读摘要。
@@ -317,6 +357,8 @@ type SettingsView struct {
 	Language string
 	// ThemeName 是主题名。
 	ThemeName string
+	// FontFamily 是界面字体族；空表示内置字体。
+	FontFamily string
 	// DownloadSource 是下载源标识。
 	DownloadSource string
 	// DownloadMirrors 是按优先级排列的下载镜像 URL。
@@ -331,10 +373,8 @@ type SettingsView struct {
 	UpdateChannel string
 	// UpdatePublicKey 是更新验签公钥。
 	UpdatePublicKey string
-	// MicrosoftClientID 是微软 OAuth 应用 ID。
-	MicrosoftClientID string
-	// MicrosoftRedirectURI 是微软 OAuth 本地回环回调地址。
-	MicrosoftRedirectURI string
+	// MsAuthFlow 是正版（Microsoft）验证方式：authcode 或 devicecode。
+	MsAuthFlow string
 	// JavaPath 是 Java 可执行文件路径。
 	JavaPath string
 	// PreferMojang 表示优先使用 Mojang 源。
@@ -347,6 +387,12 @@ type SettingsView struct {
 	SpeedLimitKBps int
 	// MaxLogLines 是实时日志最大保留行数；0 表示不限制。
 	MaxLogLines int
+	// LogDebug 开启 Debug 级启动器日志。
+	LogDebug bool
+	// LogRetainDays 是日志保留天数；0 表示不限。
+	LogRetainDays int
+	// LogMaxSizeMB 是 logs/ 目录容量上限（MB）；0 表示不限。
+	LogMaxSizeMB int
 	// DisableCrashAnalysis 表示禁用自动崩溃分析。
 	DisableCrashAnalysis bool
 	// —— 管理页 ——
@@ -427,16 +473,23 @@ func (s *State) invoke(fn func(context.Context) error) bool {
 
 // launchSelected 启动当前选中的实例。
 func (s *State) launchSelected() {
-	name := s.SelectedInstance
+	s.launchInstance(s.SelectedInstance)
+}
+
+// launchInstance 启动指定实例；空实例名给出「找不到实例」提示。
+func (s *State) launchInstance(name string) {
 	if name == "" {
 		s.LastError = s.tr(i18n.LaunchNotFound)
 		return
 	}
-	s.invoke(func(ctx context.Context) error {
+	s.spawn(func(ctx context.Context) error {
 		if s.Commands.Launch == nil {
 			return errActionUnavailable
 		}
 		return s.Commands.Launch(ctx, name)
+	}, func(error) {
+		// 启动准备结束（成功/失败/取消）后清掉准备阶段，后续阶段由会话事件重新写入。
+		delete(s.LaunchStages, name)
 	})
 }
 
@@ -448,7 +501,15 @@ func (s *State) installVersion() {
 			return errActionUnavailable
 		}
 		return s.Commands.InstallVersion(ctx, req)
-	}, nil)
+	}, func(err error) {
+		if err != nil {
+			return
+		}
+		s.refreshInstancesNow()
+		if s.Settings.AutoSelectInstance && req.InstanceName != "" {
+			s.SelectedInstance = req.InstanceName
+		}
+	})
 	if started {
 		s.downloadConfiguring = false
 		s.Download = DownloadDraft{Isolated: true}
@@ -482,12 +543,30 @@ func (s *State) chooseModpackFile() {
 // importModpack 导入草稿里的整合包。
 func (s *State) importModpack() {
 	path := s.Download.ModpackPath
+	before := make(map[string]bool, len(s.Instances))
+	for _, inst := range s.Instances {
+		before[inst.Name] = true
+	}
 	s.spawn(func(ctx context.Context) error {
 		if s.Commands.ImportModpack == nil {
 			return errActionUnavailable
 		}
 		return s.Commands.ImportModpack(ctx, path)
-	}, nil)
+	}, func(err error) {
+		if err != nil {
+			return
+		}
+		s.refreshInstancesNow()
+		if !s.Settings.AutoSelectInstance {
+			return
+		}
+		for _, inst := range s.Instances {
+			if !before[inst.Name] {
+				s.SelectedInstance = inst.Name
+				break
+			}
+		}
+	})
 }
 
 // createInstance 按实例页草稿新建实例，成功后清空草稿并选中新实例。
@@ -497,12 +576,7 @@ func (s *State) createInstance() {
 		if s.Commands.CreateInstance == nil {
 			return errActionUnavailable
 		}
-		location := strings.TrimSpace(d.Location)
-		if location != "" && s.Commands.CreateInstanceAt != nil {
-			if err := s.Commands.CreateInstanceAt(ctx, d.Name, d.VersionID, location); err != nil {
-				return err
-			}
-		} else if err := s.Commands.CreateInstance(ctx, d.Name, d.VersionID); err != nil {
+		if err := s.Commands.CreateInstance(ctx, d.Name, d.VersionID); err != nil {
 			return err
 		}
 		s.NewInstance = InstanceDraft{}
@@ -631,7 +705,8 @@ func (s *State) startTunnel() {
 		if err := s.Commands.StartTunnel(ctx, network); err != nil {
 			return err
 		}
-		s.Tunnel = TunnelView{Running: true, Network: network}
+		s.Tunnel.Running = true
+		s.Tunnel.Network = network
 		return nil
 	})
 }
@@ -645,9 +720,28 @@ func (s *State) stopTunnel() {
 		if err := s.Commands.StopTunnel(ctx); err != nil {
 			return err
 		}
-		s.Tunnel = TunnelView{}
+		s.Tunnel.Running = false
+		s.Tunnel.Network = ""
 		return nil
 	})
+}
+
+// saveTunnelSettings 保存组网密钥与 easytier-core 路径并刷新配置回显。
+func (s *State) saveTunnelSettings() {
+	key := strings.TrimSpace(s.TunnelKeyDraft)
+	binary := strings.TrimSpace(s.TunnelBinaryDraft)
+	s.invoke(func(ctx context.Context) error {
+		if s.Commands.SaveTunnelSettings == nil {
+			return errActionUnavailable
+		}
+		if err := s.Commands.SaveTunnelSettings(ctx, key, binary); err != nil {
+			return err
+		}
+		s.TunnelKeyDraft = ""
+		s.TunnelBinaryDraft = ""
+		return nil
+	})
+	s.refreshTunnel()
 }
 
 // refreshTunnel 从 app 读取组网运行态；用于页面进入时同步外部状态。
@@ -662,20 +756,6 @@ func (s *State) refreshTunnel() {
 		}
 		return err
 	}, nil)
-}
-
-// joinRoom 尝试加入房间；房间服务未接入时把错误写入 LastError。
-func (s *State) joinRoom() {
-	code := strings.TrimSpace(s.RoomCode)
-	s.invoke(func(ctx context.Context) error {
-		if s.Commands.JoinRoom == nil {
-			return errActionUnavailable
-		}
-		if code == "" {
-			return errors.New(s.tr(i18n.ToolsRoomCodeRequired))
-		}
-		return s.Commands.JoinRoom(ctx, code)
-	})
 }
 
 // copyText 把文本写入剪贴板并把平台错误写入 LastError。

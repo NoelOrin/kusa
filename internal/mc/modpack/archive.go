@@ -73,7 +73,7 @@ func Unwrap(ctx context.Context, archive string, maxDepth int) (string, func(), 
 func findNestedArchive(archive string) (string, error) {
 	zr, err := zip.OpenReader(archive)
 	if err != nil {
-		return "", fmt.Errorf("%w: 打开压缩包失败: %v", ErrInvalidPack, err)
+		return "", fmt.Errorf("%w: 打开压缩包失败: %w", ErrInvalidPack, err)
 	}
 	defer zr.Close()
 
@@ -111,7 +111,7 @@ func findNestedArchive(archive string) (string, error) {
 func extractNested(archive, entryName, dest string) error {
 	zr, err := zip.OpenReader(archive)
 	if err != nil {
-		return fmt.Errorf("%w: 打开压缩包失败: %v", ErrInvalidPack, err)
+		return fmt.Errorf("%w: 打开压缩包失败: %w", ErrInvalidPack, err)
 	}
 	defer zr.Close()
 	for _, f := range zr.File {
@@ -123,7 +123,7 @@ func extractNested(archive, entryName, dest string) error {
 		}
 		rc, err := f.Open()
 		if err != nil {
-			return fmt.Errorf("%w: 读取嵌套整合包失败: %v", ErrInvalidPack, err)
+			return fmt.Errorf("%w: 读取嵌套整合包失败: %w", ErrInvalidPack, err)
 		}
 		defer rc.Close()
 		out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)

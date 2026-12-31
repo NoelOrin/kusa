@@ -112,18 +112,21 @@ func TestInstanceSettingsAndSavesActions(t *testing.T) {
 	}
 }
 
-func TestInstallJavaAsyncAddsRuntimeAndPath(t *testing.T) {
+func TestInstallJavaRefreshesRuntimeList(t *testing.T) {
 	s := testState(PageSetupJava)
 	s.SettingsDraft.JavaPath = ""
 	var major int
 	s.Commands.InstallJava = func(ctx context.Context, m int) (JavaView, error) {
 		major = m
-		return JavaView{Path: "/data/java/17/bin/java", Version: "17.0.9", Major: 17}, nil
+		return JavaView{Path: "/data/java/17/bin/java", Version: "17.0.9", Major: 17, Source: JavaSourceManaged}, nil
+	}
+	s.Commands.ListJava = func(ctx context.Context) ([]JavaView, error) {
+		return []JavaView{{Path: "/data/java/17/bin/java", Version: "17.0.9", Major: 17, Source: JavaSourceManaged}}, nil
 	}
 	s.installJava(17)
 	waitUI(t, s, func() bool { return len(s.JavaRuntimes) == 1 })
-	if major != 17 || s.SettingsDraft.JavaPath != "/data/java/17/bin/java" {
-		t.Fatalf("InstallJava 状态 = %d/%q", major, s.SettingsDraft.JavaPath)
+	if major != 17 || s.JavaRuntimes[0].Source != JavaSourceManaged || s.LastError != "" {
+		t.Fatalf("InstallJava 状态 = %d/%+v/%q", major, s.JavaRuntimes, s.LastError)
 	}
 }
 

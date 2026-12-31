@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NoelOrin/kusa/internal/config"
+	"github.com/NoelOrin/kusa/internal/log"
 	"github.com/NoelOrin/kusa/internal/mc/instance"
 	"github.com/NoelOrin/kusa/internal/platform"
 )
@@ -119,7 +120,7 @@ func (a *App) applyProcessPriority(pid int, level string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := p.SetProcessPriority(ctx, pid, level); err != nil {
-		a.Log.Warn("设置游戏进程优先级失败", "pid", pid, "level", level, "err", err)
+		a.Log.Warn("设置游戏进程优先级失败", "pid", pid, "level", level, log.KeyErr, err)
 	}
 }
 
@@ -152,6 +153,6 @@ func (a *App) applyWindowTitle(ctx context.Context, pid int, title string) {
 		}
 	}
 	if lastErr != nil {
-		a.Log.Warn("重命名游戏窗口失败", "pid", pid, "err", lastErr)
+		a.Log.Warn("重命名游戏窗口失败", "pid", pid, log.KeyErr, lastErr)
 	}
 }

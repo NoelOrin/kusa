@@ -59,5 +59,5 @@ func (s *State) autoMemoryDetail(res memory.Result) string {
 	if res.Fallback {
 		return s.tr(i18n.SettingsMemoryFallback)
 	}
-	return fmt.Sprintf(s.tr(i18n.SettingsMemoryAutoDetail), res.AllocGiB, res.TotalGiB, res.AvailGiB, res.ModCount)
+	return fmt.Sprintf(s.tr(i18n.SettingsMemoryAutoDetail), res.AllocGiB, res.ModCount)
 }

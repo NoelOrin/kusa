@@ -2,6 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -90,13 +95,36 @@ func TestRunConfigShowPrintsJSON(t *testing.T) {
 	}
 }
 
-func TestRunUpdateCheckUnconfiguredSucceeds(t *testing.T) {
+func TestRunUpdateCheckReportsNewVersion(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	sum := sha256.Sum256([]byte("update"))
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/feed.json" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"version":"0.2.0","url":"%s/kusa-0.2.0.zip","sha256":"%x","notes":"修复问题","publishedAt":1700000000}`, srv.URL, sum)
+	}))
+	defer srv.Close()
+	dir, err := platform.Current().DataDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.UpdateFeedURL = srv.URL + "/feed.json"
+	if err := config.Save(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+
 	var stdout, stderr bytes.Buffer
 	if code := Run([]string{"update", "check"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit = %d, stderr=%s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "未配置更新源") {
+	if !strings.Contains(stdout.String(), "发现新版本：0.2.0") {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 }

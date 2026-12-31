@@ -31,7 +31,7 @@ func (s *State) viewLogContent(c *ui.Context) {
 			})
 		})
 		s.logLevelChips(c)
-		s.logMaxLinesRow(c)
+		s.logSettingsRow(c)
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.End).Children(func() {
 			ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
 				uiLabel(c, s.tr(i18n.LogsExportPath))
@@ -78,6 +78,9 @@ func (s *State) viewLogContent(c *ui.Context) {
 			}
 		})
 		uiHint(c, s.tr(i18n.LogsBufferHint))
+		if drops := s.DroppedEvents(); drops > 0 {
+			uiHint(c, fmt.Sprintf(s.tr(i18n.LogsDroppedHint), drops))
+		}
 		lines := s.filteredLogs()
 		if len(lines) == 0 {
 			uiHint(c, s.tr(i18n.LogsEmpty))

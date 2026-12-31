@@ -70,8 +70,8 @@ func (s *State) logLevelChips(c *ui.Context) {
 	})
 }
 
-// logMaxLinesRow 绘制最大行数输入与应用按钮。
-func (s *State) logMaxLinesRow(c *ui.Context) {
+// logSettingsRow 绘制日志缓冲与磁盘保留策略设置。
+func (s *State) logSettingsRow(c *ui.Context) {
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.End).Children(func() {
 			ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
@@ -82,21 +82,29 @@ func (s *State) logMaxLinesRow(c *ui.Context) {
 			})
 			apply := uiButtonSecondary(c, s.tr(i18n.ActionApply))
 			if apply.Clicked() {
-				s.applyLogMaxLines()
+				s.applyLogSettings()
 			}
+		})
+		s.switchRow(c, &s.SettingsDraft.LogDebug, i18n.SettingsLogDebug)
+		ui.Row(c).FillWidth().Gap(12).Children(func() {
+			s.numberField(c, i18n.SettingsLogRetainDays, &s.SettingsDraft.LogRetainDays, 0, 365, 1)
+			s.numberField(c, i18n.SettingsLogMaxSizeMB, &s.SettingsDraft.LogMaxSizeMB, 0, 4096, 16)
 		})
 		uiHint(c, s.tr(i18n.LogsMaxLinesHint))
 	})
 }
 
-// applyLogMaxLines 把最大行数草稿写回配置并调整当前日志缓冲容量。
-func (s *State) applyLogMaxLines() {
+// applyLogSettings 把日志草稿写回配置并调整当前日志缓冲容量。
+func (s *State) applyLogSettings() {
 	value := int(math.Round(s.LogMaxDraft))
 	if value < 0 {
 		value = 0
 	}
 	view := s.Settings
 	view.MaxLogLines = value
+	view.LogDebug = s.SettingsDraft.LogDebug
+	view.LogRetainDays = int(math.Round(s.SettingsDraft.LogRetainDays))
+	view.LogMaxSizeMB = int(math.Round(s.SettingsDraft.LogMaxSizeMB))
 	s.spawn(func(ctx context.Context) error {
 		if s.Commands.SaveSettings == nil {
 			return errActionUnavailable
@@ -107,6 +115,7 @@ func (s *State) applyLogMaxLines() {
 			return
 		}
 		s.Settings = view
+		s.SettingsDraft = draftFromSettings(view)
 		s.LogMaxLines = value
 		s.logMaxSeen = value
 		if s.logs != nil {
@@ -162,6 +171,7 @@ func (s *State) sessionStateLabel(state string) string {
 
 // endSession 结束或强制结束指定实例的游戏会话。
 func (s *State) endSession(instance string, force bool) {
+	delete(s.LaunchStages, instance)
 	s.spawn(func(ctx context.Context) error {
 		fn := s.Commands.CancelLaunch
 		if force {

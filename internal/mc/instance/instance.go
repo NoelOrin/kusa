@@ -1,7 +1,8 @@
 // Package instance 管理游戏实例。
 //
-// 实例 = 一个独立的游戏目录 + 一份配置。「版本隔离」让不同实例
-// 各自拥有 mods/saves/config，互不污染；这里把它建模成 Instance 的目录布局。
+// 实例即 gameRoot/versions/<实例名> 版本目录。
+// 「版本隔离」开启时该目录就是游戏工作目录（独立 mods/saves/config）；
+// 关闭时共享 gameRoot 下的游戏目录与 mods/saves。
 package instance
 
 import (
@@ -10,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -36,10 +36,14 @@ var (
 )
 
 // Instance 是一个游戏实例。
+//
+// 实例就是 gameRoot/versions/<Name> 版本目录本身，
+// 版本清单为目录下 <Name>.json（id 等于 Name），游戏目录由是否版本隔离决定。
 type Instance struct {
-	// Name 是实例名，唯一。
+	// Name 是实例名，唯一，同时是版本目录名。
 	Name string
-	// VersionID 是所运行的版本 id，对应 versions/<id>。
+	// VersionID 是实例对应的本地版本 id，与 Name 一致。
+	// 仅在新建实例草稿中作为基准版本 id 传入。
 	VersionID string
 	// Isolated 表示是否版本隔离（独立 mods/saves/config 目录）。
 	Isolated bool
@@ -80,8 +84,12 @@ type Instance struct {
 	WindowTitle string
 	// DisableCrashAnalysis 是禁用自动崩溃分析覆盖；nil 表示继承全局默认。
 	DisableCrashAnalysis *bool
-	// Icon 是图标相对路径，空表示默认图标。
-	Icon string
+	// Hidden 表示实例被隐藏，仅在「查看隐藏实例」分组中显示。
+	Hidden bool `json:"hidden,omitempty"`
+	// Category 是实例所属自定义分类名；空表示未分类。
+	Category string `json:"category,omitempty"`
+	// Favorite 表示实例已收藏。
+	Favorite bool `json:"favorite,omitempty"`
 	// CreatedAt 是创建时间。
 	CreatedAt time.Time
 	// UpdatedAt 是最近一次保存时间。
@@ -132,7 +140,7 @@ func (i Instance) Validate() error {
 	}
 	if i.AutoJoinServer != "" {
 		if _, _, err := serveraddr.Parse(i.AutoJoinServer); err != nil {
-			return fmt.Errorf("instance: %w: 实例 %q 的自动进入服务器地址非法: %v", ErrInvalidName, i.Name, err)
+			return fmt.Errorf("instance: %w: 实例 %q 的自动进入服务器地址非法: %w", ErrInvalidName, i.Name, err)
 		}
 	}
 	if i.MemoryInitialMB != 0 && (i.MemoryInitialMB < memory.MinMemoryMB || i.MemoryInitialMB > memory.MaxMemoryMB) {
@@ -183,33 +191,24 @@ type Layout struct {
 	SavesDir string
 }
 
-// sharedDirNames 是非隔离实例与根目录共享、因而不算实例的目录名。
-var sharedDirNames = map[string]bool{
-	"mods":   true,
-	"saves":  true,
-	"config": true,
-	"logs":   true,
-}
-
-// LayoutFor 计算实例的目录布局。
+// LayoutFor 按版本隔离规则计算实例的目录布局。
 //
-// 隔离实例：根目录直接作为游戏目录，mods/saves 在根下。
-// 非隔离实例：共享根下的 mods/saves，避免每个实例复制一份资源。
-func LayoutFor(root string, i Instance) Layout {
-	if i.Isolated {
+// 实例目录即 versions 下的版本目录：隔离时游戏目录为实例目录自身；
+// 非隔离时游戏目录与 mods/saves 都指向共享游戏根目录 gameRoot（.minecraft 根）。
+func LayoutFor(gameRoot, instanceDir string, isolated bool) Layout {
+	if isolated {
 		return Layout{
-			Root:     root,
-			GameDir:  root,
-			ModsDir:  filepath.Join(root, "mods"),
-			SavesDir: filepath.Join(root, "saves"),
+			Root:     instanceDir,
+			GameDir:  instanceDir,
+			ModsDir:  filepath.Join(instanceDir, "mods"),
+			SavesDir: filepath.Join(instanceDir, "saves"),
 		}
 	}
-	shared := filepath.Dir(root)
 	return Layout{
-		Root:     root,
-		GameDir:  shared,
-		ModsDir:  filepath.Join(shared, "mods"),
-		SavesDir: filepath.Join(shared, "saves"),
+		Root:     instanceDir,
+		GameDir:  gameRoot,
+		ModsDir:  filepath.Join(gameRoot, "mods"),
+		SavesDir: filepath.Join(gameRoot, "saves"),
 	}
 }
 
@@ -223,23 +222,74 @@ func EnsureLayout(l Layout) error {
 	return nil
 }
 
-// List 列出 instancesRoot 下的全部实例，按名称排序。
-func List(instancesRoot string) ([]Instance, error) {
-	entries, err := os.ReadDir(instancesRoot)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("instance: 读取 %s 失败: %w", instancesRoot, err)
-	}
+// migrationDirs 是版本隔离切换时需要跟随游戏目录迁移的数据目录。
+var migrationDirs = []string{"mods", "saves", "config", "resourcepacks", "shaderpacks", "datapacks"}
 
-	out := make([]Instance, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+// MigrateData 在版本隔离开关切换时把游戏数据目录从 from 迁移到 to，并返回只撤销本次移动的 undo。
+//
+// 目标目录不存在时整目录移动；目标已存在时逐项移动并拒绝同名冲突。
+// 任一步失败都回滚本次已移动的全部条目，避免数据留在错误位置。
+func MigrateData(from, to Layout) (undo func() error, err error) {
+	noop := func() error { return nil }
+	if from.GameDir == to.GameDir {
+		return noop, nil
+	}
+	type move struct{ src, dst string }
+	var moved []move
+	revert := func() error {
+		var errs []error
+		for i := len(moved) - 1; i >= 0; i-- {
+			if err := os.Rename(moved[i].dst, moved[i].src); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		return errors.Join(errs...)
+	}
+	rollback := func(cause error) (func() error, error) {
+		return nil, errors.Join(cause, revert())
+	}
+	for _, name := range migrationDirs {
+		src := filepath.Join(from.GameDir, name)
+		dst := filepath.Join(to.GameDir, name)
+		info, err := os.Stat(src)
+		if os.IsNotExist(err) {
 			continue
 		}
-		out = append(out, Instance{Name: e.Name(), Isolated: true})
+		if err != nil {
+			return rollback(err)
+		}
+		if !info.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(dst); os.IsNotExist(err) {
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return rollback(err)
+			}
+			if err := os.Rename(src, dst); err != nil {
+				return rollback(err)
+			}
+			moved = append(moved, move{src, dst})
+			continue
+		} else if err != nil {
+			return rollback(err)
+		}
+		entries, err := os.ReadDir(src)
+		if err != nil {
+			return rollback(err)
+		}
+		for _, entry := range entries {
+			entrySrc := filepath.Join(src, entry.Name())
+			entryDst := filepath.Join(dst, entry.Name())
+			if _, err := os.Stat(entryDst); err == nil {
+				return rollback(fmt.Errorf("instance: 迁移 %s 失败：目标 %s 已存在", name, entryDst))
+			} else if !os.IsNotExist(err) {
+				return rollback(err)
+			}
+			if err := os.Rename(entrySrc, entryDst); err != nil {
+				return rollback(err)
+			}
+			moved = append(moved, move{entrySrc, entryDst})
+		}
 	}
-	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
-	return out, nil
+	return revert, nil
 }

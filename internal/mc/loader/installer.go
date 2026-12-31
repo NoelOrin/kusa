@@ -82,7 +82,7 @@ func RunInstaller(ctx context.Context, step InstallerStep, javaPath string) ([]b
 	if err != nil {
 		return nil, fmt.Errorf("loader: 读取安装器生成的版本清单 %s 失败: %w", step.ExpectManifest, errors.Join(ErrInvalidProfile, err))
 	}
-	if _, err := validateManifest(data, ""); err != nil {
+	if err := validateManifest(data, ""); err != nil {
 		cleanup()
 		return nil, err
 	}

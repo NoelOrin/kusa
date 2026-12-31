@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/NoelOrin/kusa/internal/log"
 	"github.com/NoelOrin/kusa/internal/mc/comp"
 	"github.com/NoelOrin/kusa/internal/mc/install"
 	"github.com/NoelOrin/kusa/internal/mc/instance"
@@ -23,7 +24,7 @@ type installAddonSpec struct {
 	projectID string
 }
 
-// installAddonSpecs 与 PCL CE CompDownloadLoaders 的附加组件来源一致。
+// installAddonSpecs 定义可选附加组件的来源项目。
 var installAddonSpecs = map[string]installAddonSpec{
 	"fabric-api":        {kind: "fabric-api", source: comp.Modrinth, projectID: "fabric-api"},
 	"legacy-fabric-api": {kind: "legacy-fabric-api", source: comp.Modrinth, projectID: "legacy-fabric-api"},
@@ -102,7 +103,7 @@ func (a *App) cmdCheckInstall(req ui.InstallRequest) ui.InstallCheckView {
 	return view
 }
 
-// validateAddonChoices 拒绝选择了不适用附加组件的请求，规则与 PCL CE 卡片错误一致。
+// validateAddonChoices 拒绝选择了不适用附加组件的请求。
 func validateAddonChoices(req ui.InstallRequest, sel install.Selection) error {
 	applicable := applicableAddonKinds(sel)
 	for _, choice := range req.Addons {
@@ -224,7 +225,7 @@ func (a *App) resolveAddonFile(ctx context.Context, kind, gameVersion string, ch
 			return comp.File{}, false, ctx.Err()
 		}
 		if a.Log != nil {
-			a.Log.Warn("自动选择附加组件失败，跳过", "kind", kind, "version", gameVersion, "err", err)
+			a.Log.Warn("自动选择附加组件失败，跳过", "kind", kind, "version", gameVersion, log.KeyErr, err)
 		}
 		return comp.File{}, false, nil
 	}
@@ -276,7 +277,7 @@ func (a *App) installAddons(ctx context.Context, task int64, instanceDir string,
 	if a.comp == nil {
 		return fmt.Errorf("app: 尚未启动")
 	}
-	layout := instance.LayoutFor(instanceDir, inst)
+	layout := instance.LayoutFor(a.Root, instanceDir, inst.Isolated)
 	if err := os.MkdirAll(layout.ModsDir, 0o755); err != nil {
 		return fmt.Errorf("app: 创建实例 mod 目录失败: %w", err)
 	}

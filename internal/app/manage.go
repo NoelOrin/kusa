@@ -23,7 +23,7 @@ func (a *App) instanceLayout(ctx context.Context, name string) (instance.Instanc
 	if err != nil {
 		return instance.Instance{}, instance.Layout{}, err
 	}
-	return inst, instance.LayoutFor(dir, inst), nil
+	return inst, instance.LayoutFor(a.Root, dir, inst.Isolated), nil
 }
 
 // cmdImportMod 把本地 mod 文件复制到实例 mods 目录。
@@ -124,8 +124,7 @@ func (a *App) cmdRefreshInstances(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	a.refreshInstances(ctx)
-	return nil
+	return a.refreshInstances(ctx)
 }
 
 // cmdImportInstance 从实例压缩包导入并返回导入的实例名。
@@ -144,7 +143,7 @@ func (a *App) cmdCopyInstance(ctx context.Context, from, to string) error {
 	if _, err := a.instances.Copy(ctx, from, to); err != nil {
 		return err
 	}
-	a.refreshInstances(ctx)
+	a.markInstancesDirty()
 	return nil
 }
 
@@ -156,8 +155,8 @@ func (a *App) cmdExportModpack(ctx context.Context, name, dest string) error {
 	task, taskCtx := a.beginTask(ctx, "导出整合包 "+name, "export", func(rctx context.Context) error {
 		return a.cmdExportModpack(rctx, name, dest)
 	})
-	err := a.instances.Export(taskCtx, name, dest, instance.ExportOptions{IncludeMods: true, IncludeConfigs: true}, func(p instance.ExportProgress) {
-		a.tasks.Update(task, p.Current, int64(p.Done), int64(p.Total), 0)
+	err := a.writeModrinthModpack(taskCtx, name, dest, func(done, total int, current string) {
+		a.tasks.Update(task, current, int64(done), int64(total), 0)
 	})
 	a.tasks.Finish(task, err)
 	return err

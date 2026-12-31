@@ -24,7 +24,7 @@ func migrate(root string, data []byte) ([]byte, bool, error) {
 	var name string
 	if err := json.Unmarshal(legacy, &name); err != nil {
 		// theme 已是对象或其他新格式，交给后续严格解码处理。
-		return data, false, nil
+		return data, false, nil //nolint:nilerr // 非旧格式字符串，交给后续严格解码
 	}
 
 	if err := writeFileAtomic(root, FileName+".bak", data, 0o600); err != nil {

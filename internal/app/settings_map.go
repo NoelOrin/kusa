@@ -31,6 +31,7 @@ func applyExtendedSettings(cfg *config.Launcher, s ui.SettingsView) {
 	cfg.UI.RegionFormat = strings.TrimSpace(s.RegionFormat)
 	cfg.UI.ShowTrivia = s.ShowTrivia
 	cfg.UI.LockWindowSize = s.LockWindowSize
+	cfg.UI.FontFamily = strings.TrimSpace(s.FontFamily)
 	cfg.UI.Homepage = config.HomepageSettings{
 		Preset:           pick(s.HomepagePreset, cfg.UI.Homepage.Preset),
 		CustomPath:       strings.TrimSpace(s.HomepageCustomPath),
@@ -42,6 +43,9 @@ func applyExtendedSettings(cfg *config.Launcher, s ui.SettingsView) {
 		ShowLogs:         s.HomepageShowLogs,
 	}
 	cfg.UI.HiddenPages = append([]string(nil), s.HiddenPages...)
+	cfg.Log.Debug = s.LogDebug
+	cfg.Log.RetainDays = s.LogRetainDays
+	cfg.Log.MaxSizeMB = s.LogMaxSizeMB
 
 	cfg.Launch.MemoryInitialMB = s.MemoryInitialMB
 	cfg.Launch.LockMemory = s.LockMemory
@@ -62,5 +66,6 @@ func applyExtendedSettings(cfg *config.Launcher, s ui.SettingsView) {
 	applyLaunchEnum(s.ProcessPriority, &cfg.Launch.ProcessPriority, cfg.Launch.EffectiveProcessPriority)
 	applyLaunchEnum(s.IPStack, &cfg.Launch.IPStack, cfg.Launch.EffectiveIPStack)
 	applyLaunchEnum(s.LauncherVisibility, &cfg.Launch.LauncherVisibility, cfg.Launch.EffectiveLauncherVisibility)
+	applyLaunchEnum(s.MsAuthFlow, &cfg.Launch.MsAuthFlow, cfg.Launch.EffectiveMsAuthFlow)
 	cfg.Launch.WindowTitle = strings.TrimSpace(s.WindowTitle)
 }

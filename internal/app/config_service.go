@@ -8,6 +8,7 @@ import (
 
 	"github.com/NoelOrin/kusa/internal/config"
 	"github.com/NoelOrin/kusa/internal/event"
+	"github.com/NoelOrin/kusa/internal/log"
 	"github.com/NoelOrin/kusa/internal/platform"
 	"github.com/NoelOrin/kusa/internal/ui"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -18,6 +19,7 @@ func settingsViewFromConfig(cfg config.Launcher) ui.SettingsView {
 	return ui.SettingsView{
 		Language:                 cfg.Language,
 		ThemeName:                cfg.Theme.Name,
+		FontFamily:               cfg.UI.FontFamily,
 		DownloadSource:           cfg.DownloadSource,
 		DownloadMirrors:          append([]string(nil), cfg.DownloadMirrors...),
 		AnnouncementURL:          cfg.AnnouncementURL,
@@ -25,14 +27,15 @@ func settingsViewFromConfig(cfg config.Launcher) ui.SettingsView {
 		UpdateDevFeedURL:         cfg.UpdateDevFeedURL,
 		UpdateChannel:            cfg.EffectiveUpdateChannel(),
 		UpdatePublicKey:          cfg.UpdatePublicKey,
-		MicrosoftClientID:        cfg.MicrosoftClientID,
-		MicrosoftRedirectURI:     cfg.MicrosoftRedirectURI,
 		JavaPath:                 cfg.JavaPath,
 		PreferMojang:             cfg.PreferMojang,
 		MaxConcurrentDownloads:   cfg.MaxConcurrentDownloads,
 		MaxConnections:           cfg.MaxConnections,
 		SpeedLimitKBps:           cfg.SpeedLimitKBps,
 		MaxLogLines:              cfg.UI.MaxLogLines,
+		LogDebug:                 cfg.Log.Debug,
+		LogRetainDays:            cfg.Log.RetainDays,
+		LogMaxSizeMB:             cfg.Log.MaxSizeMB,
 		DisableCrashAnalysis:     cfg.Launch.DisableCrashAnalysis,
 		DefaultMemoryMB:          cfg.Launch.MemoryMB,
 		MemoryMode:               cfg.Launch.EffectiveMemoryMode(),
@@ -74,6 +77,7 @@ func settingsViewFromConfig(cfg config.Launcher) ui.SettingsView {
 		IPStack:                  cfg.Launch.EffectiveIPStack(),
 		LauncherVisibility:       cfg.Launch.EffectiveLauncherVisibility(),
 		WindowTitle:              cfg.Launch.WindowTitle,
+		MsAuthFlow:               cfg.Launch.EffectiveMsAuthFlow(),
 	}
 }
 
@@ -104,6 +108,7 @@ func (a *App) SetConfig(ctx context.Context, cfg config.Launcher) error {
 	a.mu.Lock()
 	a.Config = cfg
 	a.mu.Unlock()
+	a.syncLogRetention(cfg.Log)
 	if a.Themes != nil {
 		// 主题名与明暗模式都可能随配置变更，同步到共享主题表供 UI 与设置复用。
 		a.Themes[cfg.Theme.Name] = cfg.Theme
@@ -112,7 +117,7 @@ func (a *App) SetConfig(ctx context.Context, cfg config.Launcher) error {
 	if a.Theme != nil {
 		if err := a.Theme.Set(cfg.Theme); err != nil {
 			// 主题切换失败保留旧主题，不阻断配置保存。
-			a.Log.Warn("应用主题失败，保留旧主题", "theme", cfg.Theme.Name, "err", err)
+			a.Log.Warn("应用主题失败，保留旧主题", "theme", cfg.Theme.Name, log.KeyErr, err)
 		}
 	}
 	if a.UI != nil {
@@ -129,7 +134,7 @@ func (a *App) SetConfig(ctx context.Context, cfg config.Launcher) error {
 		a.catalog.SetDownloadSource(versionSourceFor(cfg))
 	}
 	if err := a.applyNetworkClients(cfg); err != nil {
-		a.Log.Warn("应用网络配置失败", "err", err)
+		a.Log.Warn("应用网络配置失败", log.KeyErr, err)
 	}
 	if a.Bus != nil {
 		a.Bus.Publish(event.TopicConfigChanged, event.ConfigChanged{

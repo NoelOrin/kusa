@@ -27,6 +27,10 @@ var extendedTexts = map[Key][2]string{
 	SettingsFileNameFormatHint:            {"0 为保持原文件名，1-4 为预留的命名样式。", "0 keeps the original file name; 1-4 are reserved styles."},
 	SettingsGameLanguage:                  {"游戏语言", "Game language"},
 	SettingsGameLanguageDefault:           {"跟随游戏默认", "Game default"},
+	SettingsFont:                          {"界面字体", "Interface font"},
+	SettingsFontFamily:                    {"字体", "Font"},
+	SettingsFontDefault:                   {"默认（内置思源黑体）", "Default (built-in)"},
+	SettingsFontHint:                      {"选择界面显示字体，缺字自动回退内置字体；保存后生效。", "Pick the interface font; missing glyphs fall back to the built-in font; applies after saving."},
 	SettingsClipboardLinkDetect:           {"识别剪贴板中的社区资源链接", "Detect community links in clipboard"},
 	SettingsNetworkTitle:                  {"网络与代理", "Network & proxy"},
 	SettingsProxyMode:                     {"代理模式", "Proxy mode"},
@@ -43,11 +47,12 @@ var extendedTexts = map[Key][2]string{
 	SettingsImportExportTitle:             {"配置导入与导出", "Import & export settings"},
 	SettingsExportConfig:                  {"导出设置", "Export settings"},
 	SettingsImportConfig:                  {"导入设置", "Import settings"},
-	SettingsImportConfigConfirmTitle:      {"导入设置", "Import settings"},
+	SettingsImportConfigConfirmTitle:      {"确认导入设置", "Confirm import settings"},
 	SettingsImportConfigConfirmBody:       {"导入将覆盖当前启动器配置（不含凭据）。确定继续吗？", "Importing will overwrite the current launcher settings (not credentials). Continue?"},
 	SettingsAdvancedTitle:                 {"高级启动选项", "Advanced launch options"},
 	SettingsMemoryInitial:                 {"初始内存（-Xms，MB；0 表示自动）", "Initial memory (-Xms, MB; 0 = auto)"},
 	SettingsMemoryInitialHint:             {"初始堆大小；锁定内存时等于最大内存。", "Initial heap size; equals max memory when locked."},
+	SettingsMemorySliderHint:              {"拖动滑块调整最大堆内存（-Xmx），上限按物理内存确定。", "Drag to set max heap (-Xmx); the upper bound follows physical memory."},
 	SettingsLockMemory:                    {"锁定内存分配（-Xms = -Xmx）", "Lock memory (-Xms = -Xmx)"},
 	SettingsCustomInfo:                    {"自定义信息", "Custom info"},
 	SettingsCustomInfoPlaceholder:         {"显示在实例列表/概览的描述", "Shown as instance description"},
@@ -135,7 +140,7 @@ var extendedTexts = map[Key][2]string{
 	HelpTopicLogsTitle:                    {"日志与崩溃", "Logs & crashes"},
 	HelpTopicLogsBody:                     {"实时日志支持级别与关键词过滤、最大行数、导出运行栈与结束进程。\n崩溃后弹出分析弹窗，可在崩溃分析页查看证据并导出报告（txt/zip）。", "Live logs support level/keyword filters, max lines, stack export and ending processes.\nCrashes open an analysis dialog; the crash page shows evidence and exports txt/zip reports."},
 	HelpTopicShortcutsTitle:               {"快捷键", "Shortcuts"},
-	HelpTopicShortcutsBody:                {"Ctrl/Cmd+1..5 切换主标签，Ctrl/Cmd+, 打开设置，Ctrl/Cmd+L 打开日志。\nEsc 关闭弹窗或返回；F12 临时显示被隐藏的页面。", "Ctrl/Cmd+1..5 switch main tabs, Ctrl/Cmd+, opens settings, Ctrl/Cmd+L opens logs.\nEsc closes dialogs or goes back; F12 temporarily reveals hidden pages."},
+	HelpTopicShortcutsBody:                {"Ctrl/Cmd+1..4 切换主标签，Ctrl/Cmd+, 打开设置，Ctrl/Cmd+L 打开日志。\nEsc 关闭弹窗或返回；F12 临时显示被隐藏的页面。", "Ctrl/Cmd+1..4 switch main tabs, Ctrl/Cmd+, opens settings, Ctrl/Cmd+L opens logs.\nEsc closes dialogs or goes back; F12 temporarily reveals hidden pages."},
 }
 
 func init() {

@@ -281,7 +281,7 @@ func versionInRange(gameVersion string, major, minMinor, maxMinor int) bool {
 }
 
 // AutoSelectAddon 报告附加组件是否应在选中对应加载器时自动选择最新兼容文件。
-// OptiFabric 在 1.14-1.15 需要手动使用 OptiFabric Origins，与 PCL CE 一致不自动选择。
+// OptiFabric 在 1.14-1.15 需要手动使用 OptiFabric Origins，不自动选择。
 func AutoSelectAddon(kind, gameVersion string) bool {
 	if kind == "optifabric" {
 		return !versionInRange(gameVersion, 1, 14, 15)

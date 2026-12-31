@@ -2,6 +2,7 @@ package platform
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 )
 
@@ -10,7 +11,7 @@ func TestKeyProtectorRoundTrip(t *testing.T) {
 	plaintext := []byte("kusa-secret-token-\x00-\u4e2d\u6587")
 	ciphertext, err := protector.Protect(plaintext)
 	if err != nil {
-		if err == ErrUnsupported {
+		if errors.Is(err, ErrUnsupported) {
 			t.Skip("当前环境不支持系统密钥保护")
 		}
 		t.Skipf("当前真机环境无法使用系统密钥保护: %v", err)

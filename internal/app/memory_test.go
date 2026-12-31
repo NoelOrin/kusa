@@ -175,7 +175,9 @@ func TestRefreshInstancesProvidesMemoryPreviewData(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.refreshInstances(ctx)
+	if err := a.refreshInstances(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if a.UI.SystemMemory.TotalBytes != 16<<30 || a.UI.SystemMemory.AvailableBytes != 12<<30 {
 		t.Fatalf("SystemMemory = %+v", a.UI.SystemMemory)
 	}

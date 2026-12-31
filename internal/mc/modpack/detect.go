@@ -204,7 +204,7 @@ func (a *packArchive) collectOverrides(rules ...overrideRule) []Override {
 func Inspect(archivePath string) (Manifest, error) {
 	zr, err := zip.OpenReader(archivePath)
 	if err != nil {
-		return Manifest{}, fmt.Errorf("%w: 打开压缩包失败: %v", ErrInvalidPack, err)
+		return Manifest{}, fmt.Errorf("%w: 打开压缩包失败: %w", ErrInvalidPack, err)
 	}
 	defer zr.Close()
 	if len(zr.File) == 0 {
@@ -226,7 +226,7 @@ func Inspect(archivePath string) (Manifest, error) {
 	case a.entries["manifest.json"] != nil:
 		data, err := readEntryBytes(a.entries["manifest.json"], maxManifestSize)
 		if err != nil {
-			return Manifest{}, fmt.Errorf("%w: 读取 manifest.json 失败: %v", ErrInvalidPack, err)
+			return Manifest{}, fmt.Errorf("%w: 读取 manifest.json 失败: %w", ErrInvalidPack, err)
 		}
 		var probe struct {
 			Addons json.RawMessage `json:"addons"`

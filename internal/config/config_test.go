@@ -92,8 +92,11 @@ func TestDefaultIncludesExtendedFields(t *testing.T) {
 	if len(cfg.DownloadMirrors) != 0 {
 		t.Fatalf("DownloadMirrors = %v, want 空", cfg.DownloadMirrors)
 	}
-	if cfg.UpdateFeedURL != "" || cfg.UpdatePublicKey != "" || cfg.AnnouncementURL != "" || cfg.MicrosoftClientID != "" || cfg.MicrosoftRedirectURI != "" {
+	if cfg.UpdateFeedURL != "" || cfg.UpdatePublicKey != "" || cfg.AnnouncementURL != "" {
 		t.Fatalf("外部依赖字段默认应为空: %+v", cfg)
+	}
+	if got := cfg.Launch.EffectiveMsAuthFlow(); got != MsAuthFlowDeviceCode {
+		t.Fatalf("默认正版验证方式 = %q, want %q", got, MsAuthFlowDeviceCode)
 	}
 }
 
@@ -108,8 +111,7 @@ func TestLoadExtendedFields(t *testing.T) {
 		"updateFeedURL": "https://update.example.com/feed.json",
 		"updatePublicKey": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----",
 		"announcementURL": "https://update.example.com/announcement.txt",
-		"microsoftClientID": "client-id",
-		"microsoftRedirectURI": "http://localhost:8765/callback"
+		"launch": {"msAuthFlow": "authcode"}
 	}`
 	if err := os.WriteFile(filepath.Join(root, FileName), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -134,8 +136,8 @@ func TestLoadExtendedFields(t *testing.T) {
 	if cfg.AnnouncementURL != "https://update.example.com/announcement.txt" {
 		t.Fatalf("公告字段未生效: %+v", cfg)
 	}
-	if cfg.MicrosoftClientID != "client-id" || cfg.MicrosoftRedirectURI != "http://localhost:8765/callback" {
-		t.Fatalf("微软凭据字段未生效: %+v", cfg)
+	if cfg.Launch.MsAuthFlow != MsAuthFlowAuthCode || cfg.Launch.EffectiveMsAuthFlow() != MsAuthFlowAuthCode {
+		t.Fatalf("正版验证方式字段未生效: %+v", cfg.Launch)
 	}
 }
 

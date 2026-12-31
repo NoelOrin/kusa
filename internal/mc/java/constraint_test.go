@@ -40,11 +40,11 @@ func TestPickPrecedence(t *testing.T) {
 	j8 := writeFakeJava(t, filepath.Join(root, "jdk-8"), "1.8.0_392")
 	req := Requirement{Major: 17}
 
-	rt, err := Pick(context.Background(), config.Launcher{JavaPath: j17}, req)
+	rt, err := Pick(context.Background(), config.Launcher{JavaPath: j17}, req, Options{})
 	if err != nil || rt.MajorVersion != 17 || rt.Path != j17 {
 		t.Fatalf("Pick(17) = %+v, %v", rt, err)
 	}
-	if _, err := Pick(context.Background(), config.Launcher{JavaPath: j8}, req); !errors.Is(err, ErrNotFound) {
+	if _, err := Pick(context.Background(), config.Launcher{JavaPath: j8}, req, Options{}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("手选 Java 8 应报 ErrNotFound，得到 %v", err)
 	}
 }

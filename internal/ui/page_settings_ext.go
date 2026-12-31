@@ -313,12 +313,6 @@ func (s *State) viewSetupFeedbackExt(c *ui.Context) {
 	})
 }
 
-// refreshJava 重新扫描 Java 运行时列表。
-func (s *State) refreshJava() {
-	s.javaLoaded = false
-	s.loadJava()
-}
-
 // chooseHomepageFile 选择自定义主页 Markdown 文件。
 func (s *State) chooseHomepageFile() {
 	s.invoke(func(ctx context.Context) error {
@@ -364,7 +358,7 @@ func (s *State) importSettings() {
 		s.askConfirm(ConfirmDialog{
 			Title:        s.tr(i18n.SettingsImportConfigConfirmTitle),
 			Body:         s.tr(i18n.SettingsImportConfigConfirmBody),
-			ConfirmLabel: s.tr(i18n.SettingsImportConfig),
+			ConfirmLabel: s.tr(i18n.ModalConfirm),
 			OnConfirm: func() {
 				s.spawn(func(ctx context.Context) error {
 					if s.Commands.ImportSettings == nil {

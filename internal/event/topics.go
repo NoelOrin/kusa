@@ -14,10 +14,12 @@ const (
 	TopicLaunchStage = "launch.stage"
 	// TopicConfigChanged 由 app.SetConfig 在配置落盘后发布。
 	TopicConfigChanged = "config.changed"
-	// TopicUpdateAvailable 由 app/update.Checker 发现新版本时发布。
+	// TopicUpdateAvailable 由 update.Checker 发现新版本时发布。
 	TopicUpdateAvailable = "update.available"
-	// TopicUpdateProgress 由 app/update.Checker 在应用更新时发布。
+	// TopicUpdateProgress 由 update.Checker 在应用更新时发布。
 	TopicUpdateProgress = "update.progress"
+	// TopicAccountDeviceCode 由 app 在 Microsoft 设备代码流等待授权时发布。
+	TopicAccountDeviceCode = "account.deviceCode"
 )
 
 // 更新应用阶段标识，随 UpdateProgress.Stage 发布。
@@ -68,6 +70,10 @@ type LaunchExit struct {
 	Evidence []string
 	// LogPath 是本次会话日志文件路径。
 	LogPath string
+	// CrashReportPath 是本次会话新增的游戏崩溃报告路径；没有时为空。
+	CrashReportPath string
+	// Cancelled 表示会话被用户取消，不是崩溃。
+	Cancelled bool
 }
 
 // LaunchStage 是启动阶段推进的只读快照。
@@ -100,6 +106,14 @@ type UpdateProgress struct {
 	Done     int64
 	Total    int64
 	SpeedBPS float64
+}
+
+// AccountDeviceCode 是 Microsoft 设备代码流展示给用户的授权提示快照。
+type AccountDeviceCode struct {
+	// UserCode 是用户在验证页输入的代码。
+	UserCode string
+	// VerificationURL 是用户打开并输入代码的验证地址。
+	VerificationURL string
 }
 
 // Envelope 供 UI 帧内消费，避免事件回调直接写界面状态。

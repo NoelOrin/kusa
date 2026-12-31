@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 
 	"github.com/egoist/mygo/ui"
@@ -9,6 +10,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"github.com/NoelOrin/kusa/internal/config"
 	"github.com/NoelOrin/kusa/internal/event"
 	"github.com/NoelOrin/kusa/internal/mc/memory"
 	"github.com/NoelOrin/kusa/internal/theme"
@@ -62,7 +64,7 @@ func (s *State) viewSetupLaunch(c *ui.Context) {
 			uiAvatar(c, inst.Name, 44)
 			ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
 				ui.Text(c, inst.Name).FontSize(15).FontWeight(600).TextColor(tk.Text).SingleLine()
-				uiValue(c, inst.VersionID)
+				uiValue(c, instanceVersionLine(inst))
 			})
 			if inst.Running {
 				ui.Text(c, s.tr(i18n.LabelRunning)).FontSize(12).FontWeight(600).TextColor(tk.Primary)
@@ -88,17 +90,14 @@ func (s *State) viewSetupLaunch(c *ui.Context) {
 			})
 		})
 		if s.SettingsDraft.MemoryMode == memory.GlobalModeManual {
-			s.numberField(c, i18n.SettingsMemoryManualMB, &s.SettingsDraft.DefaultMemoryMB, memory.MinMemoryMB, memory.MaxMemoryMB, 512)
+			s.memorySlider(c, i18n.SettingsMemoryManualMB, &s.SettingsDraft.DefaultMemoryMB)
+			uiHint(c, s.tr(i18n.SettingsMemorySliderHint))
+		} else {
+			uiHint(c, s.tr(i18n.SettingsMemoryHint))
 		}
-		uiHint(c, s.tr(i18n.SettingsMemoryHint))
 		res := s.settingsMemoryResolution()
-		if system := s.memorySystemText(res.Auto); system != "" {
-			uiValue(c, system)
-		}
-		uiValue(c, fmt.Sprintf(s.tr(i18n.SettingsMemoryPreview), res.MemoryMB))
-		if res.AutoUsed {
-			uiHint(c, s.autoMemoryDetail(res.Auto))
-		}
+		s.memorySummaryBox(c, fmt.Sprintf(s.tr(i18n.SettingsMemoryPreview), res.MemoryMB), res)
+		uiDivider(c)
 		ui.Row(c).FillWidth().Gap(12).Children(func() {
 			s.numberField(c, i18n.SettingsWindowWidth, &s.SettingsDraft.WindowWidth, 0, 16384, 1)
 			s.numberField(c, i18n.SettingsWindowHeight, &s.SettingsDraft.WindowHeight, 0, 16384, 1)
@@ -117,17 +116,28 @@ func (s *State) viewSetupLaunch(c *ui.Context) {
 		s.formField(c, i18n.SettingsExtraGame, func() {
 			field.Input(c, &s.SettingsDraft.ExtraGame, field.InputProps{Variant: field.InputFilled, Placeholder: s.tr(i18n.SettingsExtraGamePlaceholder)})
 		})
+		s.formField(c, i18n.SettingsMsAuthFlow, func() {
+			field.Select(c, &s.SettingsDraft.MsAuthFlow, field.SelectProps{Variant: field.InputFilled,
+				Options: []field.SelectOption{
+					{Value: config.MsAuthFlowDeviceCode, Label: s.tr(i18n.MsAuthFlowDeviceCode)},
+					{Value: config.MsAuthFlowAuthCode, Label: s.tr(i18n.MsAuthFlowAuthCode)},
+				},
+			})
+		})
 		uiHint(c, s.tr(i18n.SetupLaunchInheritHint))
 		s.viewLaunchAdvanced(c)
 		s.saveRow(c)
 	})
 }
 
-// viewSetupJava 绘制 Java 子页。
+// viewSetupJava 绘制 Java 管理子页：默认 Java、运行时列表与下载。
 func (s *State) viewSetupJava(c *ui.Context) {
 	s.loadJava()
 	tk := lobetheme.TokensOf(c)
-	uiCard(c, s.tr(i18n.SettingsJava), func() {
+	isDefault := func(rt JavaView) bool {
+		return s.Settings.JavaPath != "" && filepath.Clean(s.Settings.JavaPath) == filepath.Clean(rt.Path)
+	}
+	uiCard(c, s.tr(i18n.JavaDefaultTitle), func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.End).Children(func() {
 			ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
 				uiLabel(c, s.tr(i18n.SetupJavaPath))
@@ -139,44 +149,127 @@ func (s *State) viewSetupJava(c *ui.Context) {
 			if choose.Clicked() {
 				s.chooseJavaPath()
 			}
+		})
+		s.saveRow(c)
+	})
+
+	uiCard(c, s.tr(i18n.JavaManageTitle), func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, s.tr(i18n.JavaDetected)).FontSize(13).FontWeight(600).TextColor(tk.Text).Grow(1).Basis(0).SingleLine()
 			refresh := uiButtonSecondary(c, s.tr(i18n.ActionRefreshJava))
 			if refresh.Clicked() {
 				s.refreshJava()
 			}
+			add := uiButtonSecondary(c, s.tr(i18n.JavaAdd))
+			if add.Clicked() {
+				s.addJava()
+			}
 		})
-		s.saveRow(c)
-		uiDivider(c)
-		uiLabel(c, s.tr(i18n.JavaDetected))
-		if s.javaLoading {
+		uiHint(c, s.tr(i18n.JavaAddHint))
+		switch {
+		case s.javaLoading:
 			uiHint(c, s.tr(i18n.CompSearching))
-		} else if len(s.JavaRuntimes) == 0 {
+		case len(s.JavaRuntimes) == 0:
 			uiHint(c, s.tr(i18n.JavaNone))
-		} else {
+		default:
+			badge := func(label string, primary bool) {
+				color := tk.TextTertiary
+				if primary {
+					color = tk.Primary
+				}
+				ui.Text(c, label).FontSize(10.5).FontWeight(600).TextColor(color).SingleLine()
+			}
 			for _, rt := range s.JavaRuntimes {
 				rt := rt
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 					ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
-						ui.Text(c, fmt.Sprintf("Java %d · %s", rt.Major, rt.Version)).FontSize(13).TextColor(tk.Text).SingleLine()
+						ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+							meta := fmt.Sprintf("Java %d", rt.Major)
+							if rt.Version != "" {
+								meta += " · " + rt.Version
+							}
+							if rt.Vendor != "" {
+								meta += " · " + rt.Vendor
+							}
+							if rt.Bits > 0 {
+								meta += " · " + fmt.Sprintf(s.tr(i18n.JavaBitsFmt), rt.Bits)
+							}
+							ui.Text(c, meta).FontSize(13).TextColor(tk.Text).SingleLine()
+							if isDefault(rt) {
+								badge(s.tr(i18n.JavaBadgeDefault), true)
+							}
+							switch rt.Source {
+							case JavaSourceManaged:
+								badge(s.tr(i18n.JavaBadgeManaged), false)
+							case JavaSourceManual:
+								badge(s.tr(i18n.JavaBadgeManual), false)
+							default:
+								badge(s.tr(i18n.JavaBadgeSystem), false)
+							}
+						})
 						ui.Text(c, rt.Path).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
 					})
-					use := uiButtonSecondary(c, s.tr(i18n.JavaUse))
-					if use.Clicked() {
-						s.SettingsDraft.JavaPath = rt.Path
+					if !isDefault(rt) {
+						set := uiButtonSecondary(c, s.tr(i18n.JavaSetDefault))
+						if set.Clicked() {
+							s.setDefaultJava(rt.Path)
+						}
+					}
+					switch rt.Source {
+					case JavaSourceManaged:
+						del := uiButtonSecondary(c, s.tr(i18n.ActionDelete))
+						if del.Clicked() {
+							s.confirmRemoveJava(rt)
+						}
+					case JavaSourceManual:
+						rm := uiButtonSecondary(c, s.tr(i18n.JavaRemove))
+						if rm.Clicked() {
+							s.confirmRemoveJava(rt)
+						}
 					}
 				})
 			}
 		}
 		uiDivider(c)
 		uiLabel(c, s.tr(i18n.JavaDownload))
-		ui.Row(c).FillWidth().Gap(8).Children(func() {
-			for _, major := range []int{8, 17, 21} {
-				major := major
-				btn := uiButtonSecondary(c, fmt.Sprintf("%s Java %d", s.tr(i18n.JavaDownloadAction), major))
-				if btn.Clicked() {
-					s.installJava(major)
-				}
+		if tasks := s.runningJavaTasks(); len(tasks) > 0 {
+			for _, task := range tasks {
+				task := task
+				ui.Column(c).FillWidth().Gap(3).Padding(9, 11, 9, 11).Radius(12).Background(tk.FillTertiary).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Text(c, task.Name).FontSize(13).FontWeight(600).TextColor(tk.Text).Grow(1).Basis(0).SingleLine()
+						if task.CanCancel {
+							if btn := uiButtonSecondary(c, s.tr(i18n.ActionCancel)); btn.Clicked() {
+								s.cancelTask(task.ID)
+							}
+						}
+					})
+					meta := task.Step
+					if task.Total > 0 {
+						meta += fmt.Sprintf(" · %.0f%%", float64(task.Done)/float64(task.Total)*100)
+					}
+					if task.SpeedBPS > 0 {
+						meta += " · " + formatBytes(int64(task.SpeedBPS)) + "/s"
+					}
+					if meta != "" {
+						ui.Text(c, meta).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
+					}
+					if task.Total > 0 {
+						uiProgressBar(c, float32(task.Done)/float32(task.Total))
+					}
+				})
 			}
-		})
+		} else {
+			ui.Row(c).FillWidth().Gap(8).Children(func() {
+				for _, major := range []int{8, 17, 21} {
+					major := major
+					btn := uiButtonSecondary(c, fmt.Sprintf("%s Java %d", s.tr(i18n.JavaDownloadAction), major))
+					if btn.Clicked() {
+						s.installJava(major)
+					}
+				}
+			})
+		}
 		uiHint(c, s.tr(i18n.JavaDownloadHint))
 	})
 }
@@ -186,6 +279,15 @@ func (s *State) viewSetupGameManage(c *ui.Context) {
 	uiCard(c, s.tr(i18n.SetupGameManageDownload), func() {
 		s.viewManageSettings(c)
 	})
+	uiCard(c, s.tr(i18n.SettingsMaintenance), func() {
+		uiHint(c, s.tr(i18n.SettingsMaintenanceCleanHint))
+		ui.Row(c).FillWidth().Gap(10).Children(func() {
+			clean := uiButtonSecondary(c, s.tr(i18n.ActionClean))
+			if clean.Clicked() {
+				s.cleanProcesses()
+			}
+		})
+	})
 }
 
 // viewSetupUI 绘制个性化子页：主题。
@@ -193,6 +295,15 @@ func (s *State) viewSetupUI(c *ui.Context) {
 	s.ensureThemeEditor()
 	uiCard(c, s.tr(i18n.SettingsTheme), func() {
 		s.themeControl(c)
+		s.saveRow(c)
+	})
+	uiCard(c, s.tr(i18n.SettingsFont), func() {
+		s.formField(c, i18n.SettingsFontFamily, func() {
+			field.Select(c, &s.SettingsDraft.FontFamily, field.SelectProps{Variant: field.InputFilled,
+				Options: s.fontFamilyOptions(),
+			})
+		})
+		uiHint(c, s.tr(i18n.SettingsFontHint))
 		s.saveRow(c)
 	})
 	uiCard(c, s.tr(i18n.ThemeCustomTitle), func() {
@@ -274,16 +385,6 @@ func (s *State) viewSetupMisc(c *ui.Context) {
 				MinRows: 2, MaxRows: 4,
 				Placeholder: s.tr(i18n.SettingsUpdatePublicKeyPlaceholder),
 			}).FillWidth()
-		})
-		s.formField(c, i18n.SettingsMicrosoftClientID, func() {
-			field.Input(c, &s.SettingsDraft.MicrosoftClientID, field.InputProps{Variant: field.InputFilled,
-				Placeholder: s.tr(i18n.SettingsMicrosoftClientIDPlaceholder),
-			})
-		})
-		s.formField(c, i18n.SettingsMicrosoftRedirectURI, func() {
-			field.Input(c, &s.SettingsDraft.MicrosoftRedirectURI, field.InputProps{Variant: field.InputFilled,
-				Placeholder: s.tr(i18n.SettingsMicrosoftRedirectURIPlaceholder),
-			})
 		})
 		s.saveRow(c)
 	})
@@ -454,7 +555,7 @@ func (s *State) viewSetupFeedback(c *ui.Context) {
 
 // numberField 绘制「标签 + 数字输入」的一列。
 func (s *State) numberField(c *ui.Context, labelKey i18n.Key, value *float64, min, max, step float64) {
-	ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
+	ui.Column(c).FillWidth().Gap(4).Children(func() {
 		uiLabel(c, s.tr(labelKey)).SingleLine()
 		field.InputNumber(c, value, field.InputNumberProps{Variant: field.InputFilled,
 			Min: min, Max: max, Step: step, Precision: 0,
@@ -573,4 +674,21 @@ func themeSwatch(spec theme.Theme, fallback ui.Color) ui.Color {
 		return ui.Hex(primary)
 	}
 	return fallback
+}
+
+// fontFamilyOptions 返回界面字体下拉选项：默认（内置字体）加上系统与已注册的字体族。
+func (s *State) fontFamilyOptions() []field.SelectOption {
+	if s.fontFamilies == nil {
+		for _, f := range ui.FontFamilies() {
+			if f.Name != "" {
+				s.fontFamilies = append(s.fontFamilies, f.Name)
+			}
+		}
+	}
+	opts := make([]field.SelectOption, 0, len(s.fontFamilies)+1)
+	opts = append(opts, field.SelectOption{Value: "", Label: s.tr(i18n.SettingsFontDefault)})
+	for _, name := range s.fontFamilies {
+		opts = append(opts, field.SelectOption{Value: name, Label: name})
+	}
+	return opts
 }

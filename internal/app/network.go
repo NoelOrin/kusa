@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/NoelOrin/kusa/internal/config"
+	"github.com/NoelOrin/kusa/internal/log"
 	"github.com/NoelOrin/kusa/internal/mc/auth"
 	"github.com/NoelOrin/kusa/internal/mc/instance"
 	"github.com/NoelOrin/kusa/internal/mc/java"
@@ -55,8 +56,6 @@ func (a *App) applyNetworkClients(cfg config.Launcher) error {
 	if a.auth != nil {
 		if ms, ok := a.auth.Providers[auth.MethodMicrosoft].(*auth.MicrosoftProvider); ok {
 			ms.Client = client
-			ms.ClientID = cfg.MicrosoftClientID
-			ms.RedirectURI = cfg.MicrosoftRedirectURI
 		}
 		if yg, ok := a.auth.Providers[auth.MethodYggdrasil].(*auth.YggdrasilProvider); ok {
 			yg.Client = client
@@ -84,16 +83,17 @@ func (a *App) applyGameRoot(cfg config.Launcher) {
 		return
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {
-		a.Log.Warn("创建新的游戏目录失败，保留原目录", "path", root, "err", err)
+		a.Log.Warn("创建新的游戏目录失败，保留原目录", "path", root, log.KeyErr, err)
 		return
 	}
 	a.Root = root
-	a.instances = instance.NewManager(a.InstancesDir, a.Root)
+	a.InstancesDir = filepath.Join(root, "versions")
+	a.instances = instance.NewManager(a.Root)
 	if a.installer != nil {
-		a.installer.root = a.Root
+		a.installer.Root = a.Root
 	}
 	if a.UI != nil {
-		a.refreshInstances(context.Background())
+		a.markInstancesDirty()
 	}
 }
 

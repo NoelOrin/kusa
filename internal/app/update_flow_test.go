@@ -56,15 +56,15 @@ func configureUpdateFeed(t *testing.T, a *App, feedURL string) {
 	}
 }
 
-func findUpdateTask(t *testing.T, a *App) (int64, string, bool) {
+func findUpdateTask(t *testing.T, a *App) (string, bool) {
 	t.Helper()
 	for _, task := range a.cmdSnapshotTasks().Tasks {
 		if task.Kind == "update" {
-			return task.ID, task.Status, task.CanRetry
+			return task.Status, task.CanRetry
 		}
 	}
 	t.Fatal("未登记更新任务")
-	return 0, "", false
+	return "", false
 }
 
 func TestApplyUpdateSuccessRegistersTaskAndLaunchesInstaller(t *testing.T) {
@@ -112,7 +112,7 @@ func TestApplyUpdateSuccessRegistersTaskAndLaunchesInstaller(t *testing.T) {
 			t.Fatalf("缺少阶段 %q: %+v", stage, progress)
 		}
 	}
-	if _, status, _ := findUpdateTask(t, a); status != "done" {
+	if status, _ := findUpdateTask(t, a); status != "done" {
 		t.Fatalf("更新任务状态 = %q, want done", status)
 	}
 	if err := a.cmdApplyUpdate(context.Background()); err == nil {
@@ -153,7 +153,7 @@ func TestApplyUpdateChecksumFailureRecordsFailedTask(t *testing.T) {
 			t.Fatalf("校验失败不应进入安装阶段: %v", stages)
 		}
 	}
-	if _, status, canRetry := findUpdateTask(t, a); status != "failed" || !canRetry {
+	if status, canRetry := findUpdateTask(t, a); status != "failed" || !canRetry {
 		t.Fatalf("更新任务状态 = %q canRetry=%v, want failed/true", status, canRetry)
 	}
 }
@@ -174,7 +174,7 @@ func TestApplyUpdateLaunchFailureRecordsFailedTask(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "启动更新安装器失败") {
 		t.Fatalf("err = %v，应返回启动安装器失败", err)
 	}
-	if _, status, canRetry := findUpdateTask(t, a); status != "failed" || !canRetry {
+	if status, canRetry := findUpdateTask(t, a); status != "failed" || !canRetry {
 		t.Fatalf("更新任务状态 = %q canRetry=%v, want failed/true", status, canRetry)
 	}
 }

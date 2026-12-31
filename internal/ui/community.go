@@ -36,7 +36,7 @@ var compTagDefs = map[string]compTagDef{
 	"modern":         {"modern", i18n.CompTagModern, "Modern"},
 }
 
-// compTagOrder 是各资源类型展示的标签顺序，与 PCL CE 的分类标签筛选对应。
+// compTagOrder 是各资源类型展示的标签顺序，用于分类标签筛选。
 var compTagOrder = map[string][]string{
 	"mod":          {"adventure", "optimization", "utility", "magic", "technology", "combat", "decoration", "storage", "transportation", "worldgen", "library"},
 	"modpack":      {"adventure", "technology", "magic", "combat", "decoration", "storage", "worldgen", "optimization"},
@@ -46,7 +46,7 @@ var compTagOrder = map[string][]string{
 }
 
 // compSelectedCategories 把当前标签与来源转换成检索使用的分类值。
-func (s *State) compSelectedCategories(projectType string) []string {
+func (s *State) compSelectedCategories() []string {
 	if s.CompTag == "" {
 		return nil
 	}
@@ -58,47 +58,6 @@ func (s *State) compSelectedCategories(projectType string) []string {
 		return []string{def.curseForge}
 	}
 	return []string{def.id}
-}
-
-// chooseInstanceLocation 弹出文件夹选择并把结果写入指定草稿字段。
-func (s *State) chooseInstanceLocation(target *string) {
-	if target == nil {
-		return
-	}
-	if s.Commands.SelectFolder == nil {
-		s.LastError = s.tr(i18n.ErrorActionUnavailable)
-		return
-	}
-	s.invoke(func(ctx context.Context) error {
-		dir, err := s.Commands.SelectFolder(ctx)
-		if err != nil {
-			return err
-		}
-		if strings.TrimSpace(dir) != "" {
-			*target = dir
-		}
-		return nil
-	})
-}
-
-// instanceLoaderID 从实例版本 id 推断依赖解析使用的加载器标识。
-func instanceLoaderID(versionID string) string {
-	lower := strings.ToLower(versionID)
-	switch {
-	case strings.Contains(lower, "neoforge"):
-		return "neoforge"
-	case strings.Contains(lower, "legacyfabric") || strings.Contains(lower, "legacy-fabric"):
-		return "fabric"
-	case strings.Contains(lower, "fabric"):
-		return "fabric"
-	case strings.Contains(lower, "forge"):
-		return "forge"
-	case strings.Contains(lower, "quilt"):
-		return "quilt"
-	case strings.Contains(lower, "labymod"):
-		return "fabric"
-	}
-	return ""
 }
 
 // openCompDetail 打开资源详情页并异步加载项目与文件列表。

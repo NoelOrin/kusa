@@ -25,7 +25,7 @@ func TestDownloadFallsBackWhenPrimaryReturns500(t *testing.T) {
 	}))
 	defer primary.Close()
 	backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(body)
+		_, _ = w.Write(body)
 	}))
 	defer backup.Close()
 
@@ -48,7 +48,7 @@ func TestDownloadFallsBackWhenPrimaryReturns500(t *testing.T) {
 func TestDownloadSourcesFieldTakesPrecedence(t *testing.T) {
 	body := []byte("explicit sources")
 	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(body)
+		_, _ = w.Write(body)
 	}))
 	defer good.Close()
 	dead := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
@@ -80,7 +80,7 @@ func TestDownloadRangeLargeFileAndSerializedProgress(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var start, end int
 		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); err != nil {
-			w.Write(body)
+			_, _ = w.Write(body)
 			return
 		}
 		if end >= len(body) {
@@ -89,7 +89,7 @@ func TestDownloadRangeLargeFileAndSerializedProgress(t *testing.T) {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(body)))
 		w.Header().Set("Content-Length", fmt.Sprintf("%d", end-start+1))
 		w.WriteHeader(http.StatusPartialContent)
-		w.Write(body[start : end+1])
+		_, _ = w.Write(body[start : end+1])
 	}))
 	defer srv.Close()
 
@@ -138,7 +138,7 @@ func TestDownloadRangeLargeFileAndSerializedProgress(t *testing.T) {
 func TestDownloadCancelRemovesPart(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("partial"))
+		_, _ = w.Write([]byte("partial"))
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
@@ -189,7 +189,7 @@ func TestDownloaderCancel(t *testing.T) {
 func TestDownloadUsesLimiterSpeed(t *testing.T) {
 	body := []byte("speed test")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(body)
+		_, _ = w.Write(body)
 	}))
 	defer srv.Close()
 

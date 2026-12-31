@@ -96,16 +96,16 @@ var (
 )
 
 // brandSeal 绘制 kusa 的像素草字印标：草绿方印内嵌白色像素「草」。
-func brandSeal(c *ui.Context, size float32) ui.Element {
-	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+func brandSeal(c *ui.Context, size float32) {
+	ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		drawPixelSeal(p, r)
 	})
 }
 
 // brandWordmark 绘制像素 kusa wordmark；scale 是每个像素格的边长。
-func brandWordmark(c *ui.Context, scale float32, color ui.Color) ui.Element {
+func brandWordmark(c *ui.Context, scale float32, color ui.Color) {
 	w := float32((len(brandName)*6 - 1)) * scale
-	return ui.Box(c).Size(w, 7*scale).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box(c).Size(w, 7*scale).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		drawPixelText(p, r, brandName, color)
 	})
 }

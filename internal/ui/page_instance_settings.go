@@ -27,15 +27,22 @@ func (s *State) viewInstanceSettings(c *ui.Context) {
 		s.InstanceSettingsDraft = draftFromInstance(inst)
 		s.instanceSettingsSeen = inst
 		s.instanceModsFor = ""
+		s.instancePacksFor = ""
+		s.instanceShotsFor = ""
+		s.ShotSelected = ""
+		s.shotBitmap = nil
+		s.ModSearch = ""
 	}
 	s.loadInstanceMods()
+	s.loadInstancePacks()
+	s.loadInstanceScreenshots()
 
 	uiCard(c, s.tr(i18n.InstanceSettingsTitle), func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 			uiAvatar(c, inst.Name, 40)
 			ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
 				ui.Text(c, inst.Name).FontSize(15).FontWeight(600).TextColor(tk.Text).SingleLine()
-				uiValue(c, inst.VersionID)
+				uiValue(c, instanceVersionLine(inst))
 			})
 			if inst.Running {
 				ui.Text(c, s.tr(i18n.LabelRunning)).FontSize(12).FontWeight(600).TextColor(tk.Primary)
@@ -44,7 +51,7 @@ func (s *State) viewInstanceSettings(c *ui.Context) {
 		ui.Row(c).FillWidth().Gap(12).Children(func() {
 			ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
 				uiLabel(c, s.tr(i18n.InstancesVersion)).SingleLine()
-				field.Input(c, &s.InstanceSettingsDraft.VersionID, field.InputProps{Variant: field.InputFilled}).FillWidth()
+				uiValue(c, instanceVersionLine(inst))
 			})
 			ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
 				uiLabel(c, s.tr(i18n.InstanceMemoryMode)).SingleLine()
@@ -58,13 +65,11 @@ func (s *State) viewInstanceSettings(c *ui.Context) {
 			})
 		})
 		if s.InstanceSettingsDraft.MemoryMode == memory.InstanceCustom {
-			s.numberField(c, i18n.InstanceMemoryCustomMB, &s.InstanceSettingsDraft.MemoryMB, memory.MinMemoryMB, memory.MaxMemoryMB, 512)
+			s.memorySlider(c, i18n.InstanceMemoryCustomMB, &s.InstanceSettingsDraft.MemoryMB)
+			uiHint(c, s.tr(i18n.SettingsMemorySliderHint))
 		}
 		res := s.instanceMemoryResolution(inst)
-		uiValue(c, fmt.Sprintf(s.tr(i18n.InstanceMemoryEffective), res.MemoryMB))
-		if res.AutoUsed {
-			uiHint(c, s.autoMemoryDetail(res.Auto))
-		}
+		s.memorySummaryBox(c, fmt.Sprintf(s.tr(i18n.InstanceMemoryEffective), res.MemoryMB), res)
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
 			choice.Switch(c, &s.InstanceSettingsDraft.Isolated, choice.SwitchProps{})
 			uiLabel(c, s.tr(i18n.InstanceIsolated))
@@ -152,10 +157,20 @@ func (s *State) viewInstanceSettings(c *ui.Context) {
 			})
 		})
 		uiHint(c, s.tr(i18n.InstanceInheritHint))
-		ui.Row(c).FillWidth().Gap(8).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			save := uiButton(c, s.tr(i18n.ActionSaveSettings), 32)
 			if save.Clicked() {
 				s.saveInstanceSettings()
+			}
+			launch := uiButtonSecondary(c, s.tr(i18n.ActionLaunch))
+			if launch.Clicked() {
+				s.SelectedInstance = inst.Name
+				s.launchInstance(inst.Name)
+			}
+			openDir := uiButtonSecondary(c, s.tr(i18n.ActionOpenFolder))
+			if openDir.Clicked() {
+				s.SelectedInstance = inst.Name
+				s.openInstanceDir()
 			}
 			savesBtn := uiButtonSecondary(c, s.tr(i18n.NavSaves))
 			if savesBtn.Clicked() {
@@ -175,7 +190,7 @@ func (s *State) viewInstanceSettings(c *ui.Context) {
 		})
 	})
 
-	uiCard(c, s.tr(i18n.InstanceRename), func() {
+	uiCard(c, s.tr(i18n.InstanceManageTitle), func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.End).Children(func() {
 			ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
 				uiLabel(c, s.tr(i18n.InstancesName))
@@ -221,6 +236,9 @@ func (s *State) viewInstanceSettings(c *ui.Context) {
 			}
 		})
 		uiHint(c, s.tr(i18n.InstanceModsHint))
+		field.Input(c, &s.ModSearch, field.InputProps{
+			Variant: field.InputFilled, Placeholder: s.tr(i18n.InstanceModsSearchPlaceholder),
+		}).FillWidth()
 		if s.modUpdatesLoading {
 			uiHint(c, s.tr(i18n.ModUpdateChecking))
 		} else if s.modUpdatesErr != "" {
@@ -233,15 +251,25 @@ func (s *State) viewInstanceSettings(c *ui.Context) {
 		if len(s.InstanceMods) == 0 {
 			return
 		}
-		for _, mod := range s.InstanceMods {
+		mods := s.filteredInstanceMods()
+		if len(mods) == 0 {
+			uiHint(c, s.tr(i18n.InstanceModsSearchEmpty))
+			return
+		}
+		for _, mod := range mods {
 			mod := mod
 			row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 				ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
+					if mod.Err != "" {
+						ui.Text(c, mod.FileName).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
+						ui.Text(c, mod.Err).FontSize(12).TextColor(tk.Error).SingleLine()
+						return
+					}
 					title, meta := s.modTitleAndMeta(mod)
 					ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
 					ui.Text(c, meta).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
 				})
-				if update, ok := s.modUpdateFor(mod.FileName); ok && s.modUpdatesFor == inst.Name {
+				if update, ok := s.modUpdateFor(mod.FileName); ok && mod.Err == "" && s.modUpdatesFor == inst.Name {
 					switch {
 					case update.HasUpdate:
 						ui.Text(c, fmt.Sprintf(s.tr(i18n.ModUpdateAvailable), update.LatestVersion)).FontSize(10.5).TextColor(tk.Primary).SingleLine()
@@ -280,6 +308,114 @@ func (s *State) viewInstanceSettings(c *ui.Context) {
 					s.setModEnabled(mod, !mod.Enabled)
 				case "delete":
 					s.deleteMod(mod)
+				}
+			})
+		}
+	})
+
+	s.viewInstancePacksCard(c, "resourcepacks", i18n.InstanceResourcePacks)
+	s.viewInstancePacksCard(c, "shaderpacks", i18n.InstanceShaderPacks)
+	s.viewInstancePacksCard(c, "schematics", i18n.InstanceSchematics)
+	s.viewInstanceScreenshotsCard(c)
+	s.viewInstanceMaintenanceCard(c, inst)
+}
+
+// viewInstanceScreenshotsCard 绘制截图卡片：列表、预览与删除。
+func (s *State) viewInstanceScreenshotsCard(c *ui.Context) {
+	tk := lobetheme.TokensOf(c)
+	uiCard(c, s.tr(i18n.InstanceScreenshots), func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
+			openDir := uiButtonSecondary(c, s.tr(i18n.ActionOpenFolder))
+			if openDir.Clicked() && s.instanceShotsDir != "" {
+				s.reveal(s.instanceShotsDir)
+			}
+		})
+		uiHint(c, s.tr(i18n.InstanceScreenshotsHint))
+		if len(s.InstanceShots) == 0 {
+			uiHint(c, s.tr(i18n.InstanceScreenshotsEmpty))
+			return
+		}
+		for _, shot := range s.InstanceShots {
+			shot := shot
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+				view := uiButtonSecondary(c, shot.Name)
+				if view.Clicked() {
+					s.selectInstanceScreenshot(shot.Name)
+				}
+				if shot.SizeBytes > 0 {
+					ui.Text(c, formatBytes(shot.SizeBytes)).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
+				}
+				del := uiButtonSecondary(c, s.tr(i18n.ActionDelete))
+				if del.Clicked() {
+					s.deleteInstanceScreenshot(shot.Name)
+				}
+			})
+		}
+		if s.ShotSelected != "" && s.shotBitmap != nil && s.shotLoading == "" {
+			bm := s.shotBitmap
+			ui.Box(c).Size(320, 180).Shrink(0).Radius(12).Clip().Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(r, tk.PrimaryFillQuaternary, 12)
+				p.Image(bm, r, ui.Contain)
+			})
+		}
+	})
+}
+
+// viewInstanceMaintenanceCard 绘制版本与维护卡片：展示当前版本并可重装/更新。
+func (s *State) viewInstanceMaintenanceCard(c *ui.Context, inst InstanceView) {
+	tk := lobetheme.TokensOf(c)
+	uiCard(c, s.tr(i18n.InstanceMaintenance), func() {
+		version := inst.GameVersion
+		if version == "" {
+			version = inst.VersionID
+		}
+		loaderLabel := inst.LoaderID
+		if loaderLabel == "" {
+			loaderLabel = "Vanilla"
+		}
+		ui.Text(c, version+" · "+loaderLabel).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
+		uiHint(c, s.tr(i18n.InstanceReinstallHint))
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
+			label := s.tr(i18n.InstanceReinstall)
+			btn := uiButtonSecondary(c, label)
+			if btn.Clicked() {
+				s.reinstallInstance()
+			}
+		})
+	})
+}
+
+// viewInstancePacksCard 绘制资源包或光影包卡片：导入、打开目录、列表与删除。
+func (s *State) viewInstancePacksCard(c *ui.Context, kind string, titleKey i18n.Key) {
+	tk := lobetheme.TokensOf(c)
+	list := s.InstancePacks[kind]
+	uiCard(c, s.tr(titleKey), func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
+			openDir := uiButtonSecondary(c, s.tr(i18n.ActionOpenFolder))
+			if openDir.Clicked() && list.Dir != "" {
+				s.reveal(list.Dir)
+			}
+			importBtn := uiButton(c, s.tr(i18n.ActionImport), 28)
+			if importBtn.Clicked() {
+				s.importInstancePack(kind)
+			}
+		})
+		uiHint(c, s.tr(i18n.InstancePacksHint))
+		if len(list.Packs) == 0 {
+			return
+		}
+		for _, pk := range list.Packs {
+			pk := pk
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+				ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
+					ui.Text(c, pk.Name).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
+					if pk.SizeBytes > 0 {
+						ui.Text(c, formatBytes(pk.SizeBytes)).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
+					}
+				})
+				del := uiButtonSecondary(c, s.tr(i18n.ActionDelete))
+				if del.Clicked() {
+					s.deleteInstancePack(kind, pk.Name)
 				}
 			})
 		}

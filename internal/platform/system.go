@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-var scutilLine = regexp.MustCompile("(?m)^\\s*([A-Za-z]+)\\s*:\\s*(.+?)\\s*$")
+var scutilLine = regexp.MustCompile(`(?m)^\s*([A-Za-z]+)\s*:\s*(.+?)\s*$`)
 
 // proxyInfoEmpty 判断代理配置是否为空。
 func proxyInfoEmpty(p ProxyInfo) bool {

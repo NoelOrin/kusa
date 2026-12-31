@@ -46,6 +46,9 @@ func TestLogMaxLinesApplySavesSettingsAndResizesRing(t *testing.T) {
 	s.Settings.MaxLogLines = 1000
 	s.LogMaxLines = 1000
 	s.LogMaxDraft = 5
+	s.SettingsDraft.LogDebug = true
+	s.SettingsDraft.LogRetainDays = 14
+	s.SettingsDraft.LogMaxSizeMB = 128
 	s.logs.Resize(1000)
 	for i := 1; i <= 10; i++ {
 		s.logs.Push(LogLine{Seq: uint64(i), Line: "x"})
@@ -55,8 +58,11 @@ func TestLogMaxLinesApplySavesSettingsAndResizesRing(t *testing.T) {
 		saved = v
 		return nil
 	}
-	s.applyLogMaxLines()
+	s.applyLogSettings()
 	waitUI(t, s, func() bool { return saved.MaxLogLines == 5 })
+	if !saved.LogDebug || saved.LogRetainDays != 14 || saved.LogMaxSizeMB != 128 {
+		t.Fatalf("日志保留设置未保存: %+v", saved)
+	}
 	if s.LogMaxLines != 5 || s.logs.Limit() != 5 || s.logs.Len() != 5 {
 		t.Fatalf("应用最大行数后状态 = max=%d limit=%d len=%d", s.LogMaxLines, s.logs.Limit(), s.logs.Len())
 	}

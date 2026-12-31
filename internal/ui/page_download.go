@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
@@ -25,8 +26,6 @@ type DownloadDraft struct {
 	OptiFineRequiresNeoForge string
 	// Isolated 表示安装时是否开启版本隔离。
 	Isolated bool
-	// InstanceLocation 是安装时选择的实例父文件夹；空表示默认实例根目录。
-	InstanceLocation string
 	// AddonFiles 记录用户为附加组件选择的文件 ID；AddonOff 记录用户清除了自动选择。
 	AddonFiles map[string]string
 	// AddonNames 记录所选附加组件文件的展示名。
@@ -103,7 +102,7 @@ func (s *State) listStatusHint(c *ui.Context, loading bool, errMsg string, loadi
 }
 
 // uiProgressBar 绘制 4px 高的主题色进度条。
-func uiProgressBar(c *ui.Context, percent float32) ui.Element {
+func uiProgressBar(c *ui.Context, percent float32) {
 	tk := lobetheme.TokensOf(c)
 	if percent < 0 {
 		percent = 0
@@ -117,7 +116,6 @@ func uiProgressBar(c *ui.Context, percent float32) ui.Element {
 			ui.Box(c).Height(4).WidthPercent(percent * 100).Background(tk.Primary).Transition(motion.Progress)
 		}
 	})
-	return bar
 }
 
 // formField 绘制「标签 + 控件」的纵向表单项。

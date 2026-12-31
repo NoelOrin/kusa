@@ -90,7 +90,7 @@ func (m *Manager) Login(ctx context.Context, method Method, req LoginRequest) (I
 	}
 	if err := m.Meta.UpsertAccount(ctx, id.Account); err != nil {
 		if rerr := m.Secrets.Delete(ctx, id.Account.ID); rerr != nil {
-			return Identity{}, fmt.Errorf("auth: 保存账号元数据失败: %w（回滚凭据失败: %v）", err, rerr)
+			return Identity{}, fmt.Errorf("auth: 保存账号元数据失败: %w（回滚凭据失败: %w）", err, rerr)
 		}
 		return Identity{}, fmt.Errorf("auth: 保存账号元数据失败: %w", err)
 	}

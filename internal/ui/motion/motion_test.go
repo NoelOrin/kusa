@@ -81,6 +81,12 @@ func TestThemeFlashKeyframesFillThenHoldThenFade(t *testing.T) {
 	if hold := frames[2].At; last.At <= hold || last.Ease == nil {
 		t.Fatalf("淡出段应在停留之后并有缓动: %+v", last)
 	}
+	if ThemeFlashFade != 75*time.Millisecond {
+		t.Fatalf("ThemeFlashFade 应为 75ms: %v", ThemeFlashFade)
+	}
+	if fade := last.At - frames[2].At; fade != ThemeFlashFade {
+		t.Fatalf("淡出时长应为 75ms: %v", fade)
+	}
 	if last.At < 500*time.Millisecond {
 		t.Fatalf("整体时长过短，淡出会显得突兀: %v", last.At)
 	}

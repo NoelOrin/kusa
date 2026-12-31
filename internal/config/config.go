@@ -23,6 +23,8 @@ type Launcher struct {
 	DownloadSource string `json:"downloadSource"`
 	// JavaPath 是手选 Java 可执行文件的路径；空表示自动探测。
 	JavaPath string `json:"javaPath"`
+	// JavaPaths 是用户手动添加的 Java 可执行文件路径，供探测与管理页展示。
+	JavaPaths []string `json:"javaPaths,omitempty"`
 	// MaxConcurrentDownloads 控制并发下载数。
 	MaxConcurrentDownloads int `json:"maxConcurrentDownloads"`
 	// Language 是界面语言标识。
@@ -37,9 +39,9 @@ type Launcher struct {
 	MaxConnections int `json:"maxConnections"`
 	// SpeedLimitKBps 是下载限速（KB/s）；0 表示不限速。
 	SpeedLimitKBps int `json:"speedLimitKBps"`
-	// UpdateFeedURL 是稳定版更新清单地址；空表示未配置稳定版更新源。
+	// UpdateFeedURL 是稳定版更新清单地址；空表示使用内置 GitHub Releases 源。
 	UpdateFeedURL string `json:"updateFeedURL,omitempty"`
-	// UpdateDevFeedURL 是开发版更新清单地址；空表示未配置开发版更新源。
+	// UpdateDevFeedURL 是开发版更新清单地址；空表示使用内置 GitHub Releases 源。
 	UpdateDevFeedURL string `json:"updateDevFeedURL,omitempty"`
 	// UpdateChannel 是更新渠道：stable（默认）或 dev。
 	UpdateChannel string `json:"updateChannel,omitempty"`
@@ -47,10 +49,6 @@ type Launcher struct {
 	UpdatePublicKey string `json:"updatePublicKey,omitempty"`
 	// AnnouncementURL 是公告文本地址；空表示不拉取公告。
 	AnnouncementURL string `json:"announcementURL,omitempty"`
-	// MicrosoftClientID 是微软 OAuth 应用 ID（非机密）；空表示微软登录不可用。
-	MicrosoftClientID string `json:"microsoftClientID,omitempty"`
-	// MicrosoftRedirectURI 是微软 OAuth 本地回环回调地址（非机密）。
-	MicrosoftRedirectURI string `json:"microsoftRedirectURI,omitempty"`
 	// Launch 是全局默认启动参数；实例中非零/非空的同名字段覆盖这里的值。
 	Launch LaunchDefaults `json:"launch"`
 	// Manage 是管理页配置：源策略、下载行为与社区设置。
@@ -59,6 +57,8 @@ type Launcher struct {
 	Network NetworkSettings `json:"network"`
 	// UI 是界面与体验配置。
 	UI UISettings `json:"ui"`
+	// Log 是日志级别与磁盘保留策略。
+	Log LogSettings `json:"log"`
 }
 
 // LaunchDefaults 是全局默认启动参数。
@@ -103,6 +103,24 @@ type LaunchDefaults struct {
 	DisableCrashAnalysis bool `json:"disableCrashAnalysis,omitempty"`
 	// WindowTitle 是游戏窗口标题模板；空表示保持默认。
 	WindowTitle string `json:"windowTitle,omitempty"`
+	// MsAuthFlow 是正版（Microsoft）验证方式：authcode 授权代码流 / devicecode 设备代码流；空按设备代码流。
+	MsAuthFlow string `json:"msAuthFlow,omitempty"`
+}
+
+// 正版（Microsoft）验证方式。
+const (
+	// MsAuthFlowAuthCode 是授权代码流（浏览器授权 + 本地回环回调）。
+	MsAuthFlowAuthCode = "authcode"
+	// MsAuthFlowDeviceCode 是设备代码流（在网页输入设备代码）。
+	MsAuthFlowDeviceCode = "devicecode"
+)
+
+// EffectiveMsAuthFlow 返回生效的正版验证方式；未设置时默认设备代码流。
+func (l LaunchDefaults) EffectiveMsAuthFlow() string {
+	if l.MsAuthFlow == "" {
+		return MsAuthFlowDeviceCode
+	}
+	return l.MsAuthFlow
 }
 
 // DefaultLaunch 返回全局默认启动参数：自动分配内存、2 GB 手动内存档位与 Minecraft 默认窗口尺寸。
@@ -145,6 +163,7 @@ func Default() Launcher {
 		Manage:                 DefaultGameManageSettings(),
 		Network:                DefaultNetworkSettings(),
 		UI:                     DefaultUISettings(),
+		Log:                    DefaultLogSettings(),
 	}
 }
 
@@ -251,6 +270,11 @@ func (c Launcher) Validate() error {
 	if c.SpeedLimitKBps < 0 {
 		return fmt.Errorf("speedLimitKBps 不能为负数，当前 %d", c.SpeedLimitKBps)
 	}
+	for _, p := range c.JavaPaths {
+		if strings.TrimSpace(p) == "" {
+			return fmt.Errorf("javaPaths 不能包含空路径")
+		}
+	}
 	for _, mirror := range c.DownloadMirrors {
 		if err := validateHTTPURL(mirror); err != nil {
 			return fmt.Errorf("downloadMirrors %q 非法: %w", mirror, err)
@@ -274,12 +298,6 @@ func (c Launcher) Validate() error {
 			return fmt.Errorf("announcementURL %q 非法: %w", c.AnnouncementURL, err)
 		}
 	}
-	if c.MicrosoftRedirectURI != "" {
-		u, err := url.Parse(c.MicrosoftRedirectURI)
-		if err != nil || u.Scheme == "" || u.Host == "" {
-			return fmt.Errorf("microsoftRedirectURI %q 不是合法 URL", c.MicrosoftRedirectURI)
-		}
-	}
 	if err := c.Launch.Validate(); err != nil {
 		return fmt.Errorf("launch 校验失败: %w", err)
 	}
@@ -291,6 +309,9 @@ func (c Launcher) Validate() error {
 	}
 	if err := c.UI.Validate(); err != nil {
 		return fmt.Errorf("ui 校验失败: %w", err)
+	}
+	if err := c.Log.Validate(); err != nil {
+		return fmt.Errorf("log 校验失败: %w", err)
 	}
 	if err := c.Theme.Validate(); err != nil {
 		return fmt.Errorf("theme 校验失败: %w", err)
@@ -329,6 +350,9 @@ func (l LaunchDefaults) Validate() error {
 	}
 	if p := l.EffectiveProcessPriority(); !isKnown(p, []string{"normal", "belowNormal", "aboveNormal", "high", "realtime"}) {
 		return fmt.Errorf("processPriority %q 非法", l.ProcessPriority)
+	}
+	if f := l.MsAuthFlow; f != "" && f != MsAuthFlowAuthCode && f != MsAuthFlowDeviceCode {
+		return fmt.Errorf("msAuthFlow %q 不是已知方式（可选：%s, %s）", f, MsAuthFlowAuthCode, MsAuthFlowDeviceCode)
 	}
 	if s := l.EffectiveIPStack(); !isKnown(s, []string{"default", "ipv4", "ipv6"}) {
 		return fmt.Errorf("ipStack %q 非法", l.IPStack)

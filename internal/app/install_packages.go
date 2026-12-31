@@ -54,7 +54,7 @@ func (a *App) cmdListPackageVersions(ctx context.Context, loaderID, gameVersion 
 	return views, nil
 }
 
-// cmdSaveMinecraftVersion 另存版本清单与客户端核心 jar，与 PCL CE SaveVersionAsync 一致。
+// cmdSaveMinecraftVersion 另存版本清单与客户端核心 jar。
 func (a *App) cmdSaveMinecraftVersion(ctx context.Context, versionID string) error {
 	if a.catalog == nil || a.downloader == nil {
 		return fmt.Errorf("app: 尚未启动")
@@ -166,7 +166,7 @@ func writePackageManifest(path string, manifest version.Manifest) error {
 	return nil
 }
 
-// cmdSaveLoaderPackage 弹窗选择保存位置并下载加载器安装器，对齐 PCL CE 的「保存安装器」。
+// cmdSaveLoaderPackage 弹窗选择保存位置并下载加载器安装器（「保存安装器」）。
 func (a *App) cmdSaveLoaderPackage(ctx context.Context, loaderID, gameVersion, versionValue string) error {
 	if a.loaders == nil || a.downloader == nil {
 		return fmt.Errorf("app: 尚未启动")

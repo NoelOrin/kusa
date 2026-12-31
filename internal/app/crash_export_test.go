@@ -1,7 +1,6 @@
 package app
 
 import (
-	"archive/zip"
 	"context"
 	"os"
 	"path/filepath"
@@ -11,30 +10,39 @@ import (
 	"github.com/NoelOrin/kusa/internal/ui"
 )
 
-func TestCmdExportCrashReportTxtAndZip(t *testing.T) {
-	a, _ := newTestApp(t)
+func TestCmdExportCrashReportSingleFile(t *testing.T) {
+	a, fake := newTestApp(t)
 	home, _ := os.UserHomeDir()
-	logPath := filepath.Join(t.TempDir(), "session.log")
+	gameDir := t.TempDir()
+	logPath := filepath.Join(gameDir, "session.log")
 	logBody := "line1\n--accessToken secret-token\npath " + home + "/game\nlast line\n"
 	if err := os.WriteFile(logPath, []byte(logBody), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	crashReportPath := filepath.Join(gameDir, "crash-2026-01-01.txt")
+	if err := os.WriteFile(crashReportPath, []byte("---- Minecraft Crash Report ----\njava.lang.OutOfMemoryError\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	req := ui.CrashReportRequest{
 		Instance: "survival", Reason: "java.lang.OutOfMemoryError: Java heap space", At: 1700000000,
-		Cause: "out_of_memory", Evidence: []string{"java.lang.OutOfMemoryError: Java heap space"}, LogPath: logPath,
+		Cause: "out_of_memory", Evidence: []string{"java.lang.OutOfMemoryError: Java heap space"},
+		LogPath: logPath, CrashReportPath: crashReportPath,
 	}
-	dest := filepath.Join(t.TempDir(), "crash.txt")
-	if err := a.cmdExportCrashReport(context.Background(), req, dest); err != nil {
-		t.Fatalf("cmdExportCrashReport txt: %v", err)
+	dest, err := a.cmdExportCrashReport(context.Background(), req)
+	if err != nil {
+		t.Fatalf("cmdExportCrashReport: %v", err)
 	}
-	data, _ := os.ReadFile(dest)
+	if !strings.HasPrefix(dest, a.LogsDir) || !strings.HasSuffix(dest, ".txt") {
+		t.Fatalf("导出路径 = %q", dest)
+	}
+	data, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
 	text := string(data)
-	for _, want := range []string{"kusa 崩溃报告", "survival", "out_of_memory", "Java heap space", "last line", "v?"} {
-		if want == "v?" {
-			continue
-		}
+	for _, want := range []string{"kusa 崩溃报告", "survival", "out_of_memory", "Java heap space", "last line", "游戏崩溃报告", "Minecraft Crash Report"} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("txt 报告缺少 %q:\n%s", want, text)
+			t.Fatalf("导出报告缺少 %q:\n%s", want, text)
 		}
 	}
 	if strings.Contains(text, "secret-token") || (home != "" && strings.Contains(text, home)) {
@@ -43,24 +51,21 @@ func TestCmdExportCrashReportTxtAndZip(t *testing.T) {
 	if !strings.Contains(text, "accessToken: ***") {
 		t.Fatalf("凭据字段未替换为 ***:\n%s", text)
 	}
-
-	zipDest := filepath.Join(t.TempDir(), "crash.zip")
-	if err := a.cmdExportCrashReport(context.Background(), req, zipDest); err != nil {
-		t.Fatalf("cmdExportCrashReport zip: %v", err)
-	}
-	zr, err := zip.OpenReader(zipDest)
+	// 重复导出不能覆盖已有文件。
+	dest2, err := a.cmdExportCrashReport(context.Background(), req)
 	if err != nil {
-		t.Fatalf("打开 zip: %v", err)
+		t.Fatalf("second cmdExportCrashReport: %v", err)
 	}
-	defer zr.Close()
-	names := map[string]bool{}
-	for _, f := range zr.File {
-		names[f.Name] = true
+	if dest2 == dest {
+		t.Fatalf("重复导出覆盖了同一路径: %q", dest)
 	}
-	if !names["crash-report.txt"] || !names["game-log.txt"] {
-		t.Fatalf("zip 内容 = %v", names)
+	var copied string
+	a.Platform = &obsFakeOS{fakeOS: fake, clipboard: copied}
+	if err := a.cmdCopyCrashReport(context.Background(), req); err != nil {
+		t.Fatalf("cmdCopyCrashReport: %v", err)
 	}
-	if err := a.cmdExportCrashReport(context.Background(), req, ""); err == nil {
-		t.Fatal("空导出路径应报错")
+	clip := a.Platform.(*obsFakeOS).clipboard
+	if !strings.Contains(clip, "Minecraft Crash Report") || !strings.Contains(clip, "last line") {
+		t.Fatalf("复制的崩溃日志内容不完整: %q", clip)
 	}
 }

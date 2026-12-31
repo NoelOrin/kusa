@@ -20,13 +20,13 @@ func TestNewStateDefaults(t *testing.T) {
 	if s.logs == nil {
 		t.Fatal("日志环形缓冲应初始化")
 	}
-	if s.tabPages != [5]Page{PageLaunch, PageDownloadInstall, PageMultiplayer, PageToolsTest, PageSetupLaunch} {
+	if s.tabPages != [TabSetup + 1]Page{PageLaunch, PageDownloadInstall, PageMultiplayer, PageSetupLaunch} {
 		t.Fatalf("tabPages = %v", s.tabPages)
 	}
 }
 
 func TestTabsOrder(t *testing.T) {
-	want := []Tab{TabLaunch, TabDownload, TabMultiplayer, TabTools, TabSetup}
+	want := []Tab{TabLaunch, TabDownload, TabMultiplayer, TabSetup}
 	got := Tabs()
 	if len(got) != len(want) {
 		t.Fatalf("Tabs() = %v, want %v", got, want)
@@ -67,7 +67,7 @@ func TestAllPagesIncludesAuxiliaryPages(t *testing.T) {
 	if len(all) != len(main)+len(auxCatalog) {
 		t.Fatalf("AllPages() 数量 = %d, want %d", len(all), len(main)+len(auxCatalog))
 	}
-	for _, p := range []Page{PageInstances, PageLogs, PageCrash, PageHelp} {
+	for _, p := range []Page{PageInstances, PageLogs, PageHelp, PageSaves, PageCrash, PageTasks} {
 		found := false
 		for _, got := range all {
 			if got == p {
@@ -76,6 +76,21 @@ func TestAllPagesIncludesAuxiliaryPages(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("AllPages() 缺少辅助页 %v", p)
+		}
+	}
+}
+
+func TestCrashAndTasksAreAuxiliaryPages(t *testing.T) {
+	for _, p := range []Page{PageCrash, PageTasks} {
+		if _, ok := TabOfPage(p); ok {
+			t.Fatalf("页面 %v 不应归属主标签", p)
+		}
+		s := NewState(i18n.LangChinese)
+		if !s.Select(p) || s.Page != p {
+			t.Fatalf("应能进入辅助页 %v", p)
+		}
+		if !s.Back() || s.Page != PageLaunch {
+			t.Fatalf("辅助页 %v 应能返回来源页", p)
 		}
 	}
 }
@@ -118,12 +133,6 @@ func TestSelectTabRestoresRememberedSubPage(t *testing.T) {
 	s := NewState(i18n.LangChinese)
 	if !s.Select(PageDownloadFabric) {
 		t.Fatal("切换到 Fabric 子页应成功")
-	}
-	if !s.SelectTab(TabTools) {
-		t.Fatal("切换到工具标签应成功")
-	}
-	if s.Page != PageToolsTest {
-		t.Fatalf("工具标签默认子页 = %v, want PageToolsTest", s.Page)
 	}
 	if !s.SelectTab(TabMultiplayer) {
 		t.Fatal("切换到联机标签应成功")

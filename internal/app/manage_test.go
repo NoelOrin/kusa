@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/NoelOrin/kusa/internal/platform"
+	"github.com/NoelOrin/kusa/internal/ui"
 )
 
 func (f *fakeOS) SetText(_ context.Context, text string) error {
@@ -114,6 +115,9 @@ func TestInstanceCommandsCopyImportExportAndVersions(t *testing.T) {
 	if err := a.cmdCreateInstance(ctx, "base", "1.20.4"); err != nil {
 		t.Fatalf("cmdCreateInstance: %v", err)
 	}
+	if err := a.cmdRefreshInstances(ctx); err != nil {
+		t.Fatalf("cmdRefreshInstances: %v", err)
+	}
 	instDir := filepath.Join(a.InstancesDir, "base")
 	for _, rel := range []string{"mods/a.jar", "config/options.txt", "saves/World/level.dat"} {
 		p := filepath.Join(instDir, rel)
@@ -124,19 +128,34 @@ func TestInstanceCommandsCopyImportExportAndVersions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(a.UI.Instances) != 1 || a.UI.Instances[0].ModsDir != filepath.Join(instDir, "mods") ||
-		a.UI.Instances[0].SavesDir != filepath.Join(instDir, "saves") {
-		t.Fatalf("实例快照缺少目录: %+v", a.UI.Instances)
+	var baseView *ui.InstanceView
+	for i := range a.UI.Instances {
+		if a.UI.Instances[i].Name == "base" {
+			baseView = &a.UI.Instances[i]
+		}
+	}
+	if baseView == nil || baseView.ModsDir != filepath.Join(instDir, "mods") ||
+		baseView.SavesDir != filepath.Join(instDir, "saves") {
+		t.Fatalf("实例快照缺少 base 目录: %+v", a.UI.Instances)
 	}
 
 	if err := a.cmdCopyInstance(ctx, "base", "copy"); err != nil {
 		t.Fatalf("cmdCopyInstance: %v", err)
 	}
+	if err := a.cmdRefreshInstances(ctx); err != nil {
+		t.Fatalf("cmdRefreshInstances: %v", err)
+	}
 	if _, err := os.Stat(filepath.Join(a.InstancesDir, "copy", "mods", "a.jar")); err != nil {
 		t.Fatalf("复制实例缺少文件: %v", err)
 	}
-	if len(a.UI.Instances) != 2 {
-		t.Fatalf("复制后实例快照 = %+v", a.UI.Instances)
+	foundCopy := false
+	for _, v := range a.UI.Instances {
+		if v.Name == "copy" {
+			foundCopy = true
+		}
+	}
+	if !foundCopy {
+		t.Fatalf("复制后实例快照缺少 copy: %+v", a.UI.Instances)
 	}
 
 	modpackDest := filepath.Join(t.TempDir(), "modpack.zip")
@@ -144,10 +163,10 @@ func TestInstanceCommandsCopyImportExportAndVersions(t *testing.T) {
 		t.Fatalf("cmdExportModpack: %v", err)
 	}
 	names := readZipNames(t, modpackDest)
-	if !names["instance.json"] || !names["mods/a.jar"] || !names["config/options.txt"] {
+	if !names["modrinth.index.json"] || !names["overrides/mods/a.jar"] || !names["overrides/config/options.txt"] {
 		t.Fatalf("整合包内容 = %v", names)
 	}
-	if names["saves/World/level.dat"] {
+	if names["overrides/saves/World/level.dat"] {
 		t.Fatalf("整合包不应包含存档: %v", names)
 	}
 
@@ -291,5 +310,128 @@ func TestSelectSaveDialogUsesPlatform(t *testing.T) {
 	path, err = a.cmdSelectSavePath(ctx, "backup.zip")
 	if err != nil || path != "" {
 		t.Fatalf("取消保存 = %q, %v", path, err)
+	}
+}
+
+func TestDeletingSelectedInstanceReselectsRemaining(t *testing.T) {
+	a, _ := newTestApp(t)
+	if err := a.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := a.cmdCreateInstance(ctx, "first", "1.20.4"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdCreateInstance(ctx, "second", "1.20.4"); err != nil {
+		t.Fatal(err)
+	}
+	a.UI.SelectedInstance = "first"
+	if err := a.cmdDeleteInstance(ctx, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdRefreshInstances(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a.UI.SelectedInstance != "second" {
+		t.Fatalf("删除选中实例后 SelectedInstance = %q, want second", a.UI.SelectedInstance)
+	}
+	if err := a.cmdDeleteInstance(ctx, "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdRefreshInstances(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a.UI.SelectedInstance != "" {
+		t.Fatalf("全部实例删除后 SelectedInstance 应为空，得到 %q", a.UI.SelectedInstance)
+	}
+}
+
+func TestMultiInstanceCategoryFavoriteAndHiddenCommands(t *testing.T) {
+	a, _ := newTestApp(t)
+	if err := a.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := a.cmdCreateInstance(ctx, "one", "1.20.4"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdCreateInstance(ctx, "two", "1.20.4"); err != nil {
+		t.Fatal(err)
+	}
+	findView := func(name string) *ui.InstanceView {
+		for i := range a.UI.Instances {
+			if a.UI.Instances[i].Name == name {
+				return &a.UI.Instances[i]
+			}
+		}
+		return nil
+	}
+
+	if err := a.cmdCreateInstanceCategory(ctx, "生存"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdSetInstanceCategory(ctx, "one", "生存"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdToggleInstanceFavorite(ctx, "one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdRefreshInstances(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v := findView("one"); v == nil || v.Group != "生存" || !v.Favorite {
+		t.Fatalf("指派分类与收藏后视图不符: %+v", findView("one"))
+	}
+
+	if err := a.cmdRenameInstance(ctx, "one", "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdRefreshInstances(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v := findView("renamed"); v == nil || v.Group != "生存" || !v.Favorite {
+		t.Fatalf("重命名后分类与收藏应迁移到新实例: %+v", findView("renamed"))
+	}
+
+	if err := a.cmdRenameInstanceCategory(ctx, "生存", "主玩"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdRefreshInstances(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v := findView("renamed"); v == nil || v.Group != "主玩" {
+		t.Fatalf("重命名分类后成员分类名应更新: %+v", findView("renamed"))
+	}
+	catFound := false
+	for _, name := range a.UI.InstanceCategories {
+		if name == "主玩" {
+			catFound = true
+		}
+	}
+	if !catFound {
+		t.Fatalf("快照缺少自定义分类列表: %v", a.UI.InstanceCategories)
+	}
+
+	if err := a.cmdSetInstanceHidden(ctx, "two", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdRefreshInstances(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v := findView("two"); v == nil || !v.Hidden {
+		t.Fatalf("隐藏标记未同步到视图: %+v", findView("two"))
+	}
+
+	if err := a.cmdDeleteInstance(ctx, "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdDeleteInstanceCategory(ctx, "主玩"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdRefreshInstances(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.UI.InstanceCategories) != 0 {
+		t.Fatalf("删除分类后快照分类应为空: %v", a.UI.InstanceCategories)
 	}
 }

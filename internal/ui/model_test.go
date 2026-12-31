@@ -70,8 +70,6 @@ func TestSettingsDraftRoundTrip(t *testing.T) {
 		AnnouncementURL:        "https://example.com/announcement.txt",
 		UpdateFeedURL:          "https://example.com/feed.json",
 		UpdatePublicKey:        "pub-key",
-		MicrosoftClientID:      "client-id",
-		MicrosoftRedirectURI:   "http://127.0.0.1:8765/callback",
 		JavaPath:               "/tmp/java",
 		PreferMojang:           true,
 		MaxConcurrentDownloads: 4,

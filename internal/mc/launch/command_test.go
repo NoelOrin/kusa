@@ -80,7 +80,7 @@ func TestBuildOrdersJvmBeforeMainClassAndGameAfter(t *testing.T) {
 	if mainIdx < 0 || gameIdx < 0 {
 		t.Fatalf("找不到关键参数: %v", cmd.Args)
 	}
-	if !(mainIdx < gameIdx) {
+	if mainIdx >= gameIdx {
 		t.Fatalf("game 参数必须在 mainClass 之后，main=%d game=%d", mainIdx, gameIdx)
 	}
 }

@@ -127,7 +127,7 @@ func (c *Client) modrinthProjectTitles(ctx context.Context, versions map[string]
 func (c *Client) checkCurseForgeUpdates(ctx context.Context, files []LocalModFile, results []ModUpdate, matched map[int]bool, gameVersion, loader string) error {
 	key, err := c.curseForgeKey(ctx)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // 无 CurseForge 凭据时跳过补充匹配
 	}
 	fingerprints := make([]uint32, 0, len(files))
 	for i, file := range files {

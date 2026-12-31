@@ -35,13 +35,13 @@ func TestDownloadSequentialResumesFromPart(t *testing.T) {
 		mu.Unlock()
 		var start int
 		if _, err := fmt.Sscanf(rh, "bytes=%d-", &start); err != nil {
-			w.Write(payload)
+			_, _ = w.Write(payload)
 			return
 		}
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(payload)-1, len(payload)))
 		w.Header().Set("Content-Length", strconv.Itoa(len(payload)-start))
 		w.WriteHeader(http.StatusPartialContent)
-		w.Write(payload[start:])
+		_, _ = w.Write(payload[start:])
 	}))
 	defer srv.Close()
 
@@ -84,7 +84,7 @@ func TestDownloadSequentialReconnectsAfterStall(t *testing.T) {
 		if rh == "" {
 			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
 			w.WriteHeader(http.StatusOK)
-			w.Write(payload[:partial])
+			_, _ = w.Write(payload[:partial])
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}
@@ -102,7 +102,7 @@ func TestDownloadSequentialReconnectsAfterStall(t *testing.T) {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(payload)-1, len(payload)))
 		w.Header().Set("Content-Length", strconv.Itoa(len(payload)-start))
 		w.WriteHeader(http.StatusPartialContent)
-		w.Write(payload[start:])
+		_, _ = w.Write(payload[start:])
 	}))
 	defer srv.Close()
 
@@ -149,7 +149,7 @@ func TestDownloadSequentialBoundedRetriesKeepsPart(t *testing.T) {
 			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
 			w.WriteHeader(http.StatusOK)
 		}
-		w.Write(payload[start : start+partial])
+		_, _ = w.Write(payload[start : start+partial])
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
@@ -195,10 +195,10 @@ func TestDownloadChecksumFailureDiscardsPartAndRedownloads(t *testing.T) {
 		ranges = append(ranges, r.Header.Get("Range"))
 		mu.Unlock()
 		if n == 0 {
-			w.Write(bad)
+			_, _ = w.Write(bad)
 			return
 		}
-		w.Write(good)
+		_, _ = w.Write(good)
 	}))
 	defer srv.Close()
 
@@ -252,7 +252,7 @@ func TestDownloadLargeCancelKeepsPartAndResumes(t *testing.T) {
 		w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
 		w.WriteHeader(http.StatusPartialContent)
 		if phase.Load() == 1 && start == 0 {
-			w.Write(payload[:partial])
+			_, _ = w.Write(payload[:partial])
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}
@@ -260,7 +260,7 @@ func TestDownloadLargeCancelKeepsPartAndResumes(t *testing.T) {
 			<-r.Context().Done()
 			return
 		}
-		w.Write(payload[start : end+1])
+		_, _ = w.Write(payload[start : end+1])
 	}))
 	defer srv.Close()
 
@@ -276,8 +276,7 @@ func TestDownloadLargeCancelKeepsPartAndResumes(t *testing.T) {
 	case <-served:
 	case <-time.After(3 * time.Second):
 		cancel()
-		<-done
-		t.Fatal("未收到首段进度")
+		t.Fatalf("未收到首段进度: %v", <-done)
 	}
 	time.Sleep(100 * time.Millisecond)
 	cancel()

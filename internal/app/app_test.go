@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/NoelOrin/kusa/internal/app/update"
 	"github.com/NoelOrin/kusa/internal/config"
 	"github.com/NoelOrin/kusa/internal/event"
 	"github.com/NoelOrin/kusa/internal/mc/launch"
@@ -21,6 +23,7 @@ import (
 	"github.com/NoelOrin/kusa/internal/platform"
 	"github.com/NoelOrin/kusa/internal/store"
 	"github.com/NoelOrin/kusa/internal/ui"
+	"github.com/NoelOrin/kusa/internal/update"
 )
 
 // fakeOS 只实现测试用到的平台能力；其余方法由内嵌接口提供（调用会 panic，测试不会调用）。
@@ -100,7 +103,7 @@ func TestNewAppDerivesDataDirLayout(t *testing.T) {
 	if a.Root != filepath.Join(a.DataDir, "game") {
 		t.Fatalf("Root = %q", a.Root)
 	}
-	if a.InstancesDir != filepath.Join(a.DataDir, "instances") || a.CacheDir != filepath.Join(a.DataDir, "cache") ||
+	if a.InstancesDir != filepath.Join(a.Root, "versions") || a.CacheDir != filepath.Join(a.DataDir, "cache") ||
 		a.LogsDir != filepath.Join(a.DataDir, "logs") || a.SecretsDir != filepath.Join(a.DataDir, "secrets") {
 		t.Fatalf("数据目录布局错误: %+v", a)
 	}
@@ -177,13 +180,12 @@ func TestStartWiresCommandsAndStore(t *testing.T) {
 	if cmds.Launch == nil || cmds.InstallVersion == nil || cmds.ImportModpack == nil ||
 		cmds.SearchComp == nil || cmds.InstallComp == nil || cmds.ListAccounts == nil ||
 		cmds.LoginAccount == nil || cmds.SaveInstance == nil || cmds.ListSaves == nil ||
-		cmds.ListJava == nil || cmds.InstallJava == nil || cmds.SnapshotTasks == nil ||
+		cmds.ListJava == nil || cmds.InstallJava == nil || cmds.AddJava == nil || cmds.RemoveJava == nil || cmds.SnapshotTasks == nil ||
 		cmds.CancelTask == nil || cmds.RetryTask == nil ||
 		cmds.CreateInstance == nil || cmds.SaveSettings == nil ||
 		cmds.SaveTheme == nil || cmds.DeleteTheme == nil || cmds.ResetTheme == nil ||
 		cmds.SelectFile == nil || cmds.SelectImageFile == nil || cmds.RevealPath == nil || cmds.PingServer == nil ||
-		cmds.AddServer == nil || cmds.StartTunnel == nil || cmds.ExportLogs == nil ||
-		cmds.CleanProcesses == nil {
+		cmds.AddServer == nil || cmds.StartTunnel == nil || cmds.ExportLogs == nil {
 		t.Fatal("Commands 存在未注入项")
 	}
 	if a.Store == nil {
@@ -192,9 +194,12 @@ func TestStartWiresCommandsAndStore(t *testing.T) {
 	if err := a.Commands.CreateInstance(context.Background(), "测试实例", "1.20.4"); err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}
+	if err := a.cmdRefreshInstances(context.Background()); err != nil {
+		t.Fatalf("cmdRefreshInstances: %v", err)
+	}
 	found := false
 	for _, v := range a.UI.Instances {
-		if v.Name == "测试实例" && v.VersionID == "1.20.4" && v.Dir == filepath.Join(a.InstancesDir, "测试实例") {
+		if v.Name == "测试实例" && v.GameVersion == "1.20.4" && v.Dir == filepath.Join(a.InstancesDir, "测试实例") {
 			found = true
 		}
 	}
@@ -357,13 +362,28 @@ func TestCloseReleasesStoreAndSingleInstance(t *testing.T) {
 	}
 }
 
-func TestCheckUpdateUnconfigured(t *testing.T) {
+func TestCheckUpdateUsesBuiltinGitHubSource(t *testing.T) {
+	asset := fmt.Sprintf("kusa-0.2.0-%s-%s.dmg", runtime.GOOS, runtime.GOARCH)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/NoelOrin/kusa/releases" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `[{"tag_name":"v0.2.0","draft":false,"prerelease":false,"body":"notes","published_at":"2026-12-30T10:32:05Z","assets":[{"name":%q,"browser_download_url":"https://example.com/%s","digest":"sha256:%s"}]}]`,
+			asset, asset, strings.Repeat("a", 64))
+	}))
+	defer srv.Close()
 	a, _ := newTestApp(t)
 	if err := a.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if _, err := a.CheckUpdate(context.Background()); !errors.Is(err, update.ErrNotConfigured) {
-		t.Fatalf("err = %v，应返回 ErrNotConfigured", err)
+	a.checker.GitHubAPI = srv.URL
+	info, err := a.CheckUpdate(context.Background())
+	if err != nil {
+		t.Fatalf("CheckUpdate: %v", err)
+	}
+	if info.Version != "0.2.0" || !strings.HasSuffix(info.URL, asset) {
+		t.Fatalf("info = %+v", info)
 	}
 }
 
@@ -439,6 +459,40 @@ func TestSaveSettingsRejectsInvalidAutoJoinServer(t *testing.T) {
 	}
 }
 
+func TestSaveInstanceIsolationToggleMigratesAndPersists(t *testing.T) {
+	a, _ := newTestApp(t)
+	ctx := context.Background()
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdCreateInstance(ctx, "iso", "1.20.4"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(a.InstancesDir, "iso")
+	if err := os.MkdirAll(filepath.Join(dir, "mods"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "mods", "a.jar"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdSaveInstance(ctx, ui.InstanceSettingsView{Name: "iso", VersionID: "iso", Isolated: false}); err != nil {
+		t.Fatalf("cmdSaveInstance: %v", err)
+	}
+	inst, err := a.instances.Get(ctx, "iso")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inst.Isolated {
+		t.Fatal("关闭版本隔离后 Isolated 未持久化")
+	}
+	if _, err := os.Stat(filepath.Join(a.Root, "mods", "a.jar")); err != nil {
+		t.Fatalf("mods 未迁移到共享目录: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "mods", "a.jar")); !os.IsNotExist(err) {
+		t.Fatal("原隔离目录不应保留已迁移的 mod")
+	}
+}
+
 func TestSaveInstancePersistsLaunchOverrides(t *testing.T) {
 	a, _ := newTestApp(t)
 	if err := a.Start(context.Background()); err != nil {
@@ -455,6 +509,9 @@ func TestSaveInstancePersistsLaunchOverrides(t *testing.T) {
 	}
 	if err := a.cmdSaveInstance(context.Background(), view); err != nil {
 		t.Fatalf("cmdSaveInstance: %v", err)
+	}
+	if err := a.cmdRefreshInstances(context.Background()); err != nil {
+		t.Fatalf("cmdRefreshInstances: %v", err)
 	}
 	inst, err := a.instances.Get(context.Background(), "station")
 	if err != nil {
@@ -587,8 +644,7 @@ func TestSaveSettingsPersistsExtendedFields(t *testing.T) {
 	view.AnnouncementURL = "https://update.example.com/announcement.txt"
 	view.UpdateFeedURL = "https://update.example.com/feed.json"
 	view.UpdatePublicKey = "pub-key"
-	view.MicrosoftClientID = "client-id"
-	view.MicrosoftRedirectURI = "http://127.0.0.1:8765/callback"
+	view.MsAuthFlow = config.MsAuthFlowAuthCode
 	if err := a.cmdSaveSettings(context.Background(), view); err != nil {
 		t.Fatalf("cmdSaveSettings: %v", err)
 	}
@@ -602,8 +658,8 @@ func TestSaveSettingsPersistsExtendedFields(t *testing.T) {
 	if got.AnnouncementURL != view.AnnouncementURL || got.UpdateFeedURL != view.UpdateFeedURL || got.UpdatePublicKey != view.UpdatePublicKey {
 		t.Fatalf("更新/公告字段未保存: %+v", got)
 	}
-	if got.MicrosoftClientID != view.MicrosoftClientID || got.MicrosoftRedirectURI != view.MicrosoftRedirectURI {
-		t.Fatalf("Microsoft 字段未保存: %+v", got)
+	if got.Launch.MsAuthFlow != config.MsAuthFlowAuthCode {
+		t.Fatalf("正版验证方式未保存: %+v", got.Launch)
 	}
 	if got.Language != before.Language || got.Theme.Name != before.Theme.Name || got.JavaPath != before.JavaPath {
 		t.Fatalf("已有配置丢失: before=%+v after=%+v", before, got)
@@ -627,13 +683,10 @@ func TestOpenURLValidatesScheme(t *testing.T) {
 		t.Fatalf("openURL = %q", fake.openURL)
 	}
 }
-func TestCommandUpdateAndAnnouncementUnconfigured(t *testing.T) {
+func TestCommandFetchAnnouncementUnconfigured(t *testing.T) {
 	a, _ := newTestApp(t)
 	if err := a.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
-	}
-	if _, err := a.cmdCheckUpdate(context.Background(), ""); !errors.Is(err, update.ErrNotConfigured) {
-		t.Fatalf("cmdCheckUpdate err = %v，应返回 ErrNotConfigured", err)
 	}
 	if _, err := a.cmdFetchAnnouncement(context.Background()); !errors.Is(err, update.ErrNotConfigured) {
 		t.Fatalf("cmdFetchAnnouncement err = %v，应返回 ErrNotConfigured", err)

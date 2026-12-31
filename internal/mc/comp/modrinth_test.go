@@ -31,7 +31,7 @@ func TestModrinthSearchProjectAndFiles(t *testing.T) {
 		if r.Header.Get("User-Agent") != "kusa" {
 			t.Errorf("User-Agent = %q，期望 kusa", r.Header.Get("User-Agent"))
 		}
-		writeJSON(t, w, http.StatusOK, map[string]any{
+		writeJSON(t, w, map[string]any{
 			"hits": []map[string]any{{
 				"project_id":    "AANobbMI",
 				"slug":          "sodium",
@@ -49,7 +49,7 @@ func TestModrinthSearchProjectAndFiles(t *testing.T) {
 		})
 	})
 	mux.HandleFunc("/v2/projects/AANobbMI", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, http.StatusOK, map[string]any{
+		writeJSON(t, w, map[string]any{
 			"id":           "AANobbMI",
 			"slug":         "sodium",
 			"title":        "Sodium",
@@ -62,7 +62,7 @@ func TestModrinthSearchProjectAndFiles(t *testing.T) {
 		})
 	})
 	mux.HandleFunc("/v2/project/AANobbMI/version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, http.StatusOK, []map[string]any{{
+		writeJSON(t, w, []map[string]any{{
 			"id":             "ver-1",
 			"project_id":     "AANobbMI",
 			"name":           "Sodium 0.5",
@@ -168,7 +168,7 @@ func TestModrinthNotFoundAndRateLimit(t *testing.T) {
 				w.WriteHeader(http.StatusTooManyRequests)
 				return
 			}
-			writeJSON(t, w, http.StatusOK, map[string]any{
+			writeJSON(t, w, map[string]any{
 				"id": "retry", "slug": "retry", "title": "Retry", "updated": "2024-01-01T00:00:00Z", "project_type": "mod",
 			})
 		case "/v2/projects/limited":
@@ -224,7 +224,7 @@ func TestModrinthDataPackSearchFacetsAndWorldUnsupported(t *testing.T) {
 		if got := q.Get("facets"); got != wantFacets {
 			t.Errorf("facets = %s，期望 %s", got, wantFacets)
 		}
-		writeJSON(t, w, http.StatusOK, map[string]any{
+		writeJSON(t, w, map[string]any{
 			"hits": []map[string]any{{
 				"project_id": "datapack-1", "slug": "veinmining", "title": "Veinmining",
 				"description": "数据包", "categories": []string{"datapack"}, "downloads": 5,

@@ -24,15 +24,16 @@ func snapshotCrashReports(gameDir string) map[string]bool {
 	return existing
 }
 
-// crashReportTail 读取会话期间新增的最新崩溃报告尾部若干行。
-func crashReportTail(gameDir string, baseline map[string]bool) []string {
+// newestCrashReport 返回会话期间新增的最新崩溃报告路径与尾部若干行。
+// 找不到新报告时返回空路径与 nil。
+func newestCrashReport(gameDir string, baseline map[string]bool) (string, []string) {
 	if gameDir == "" {
-		return nil
+		return "", nil
 	}
 	dir := filepath.Join(gameDir, "crash-reports")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return "", nil
 	}
 	newest := ""
 	var newestModTime int64
@@ -53,11 +54,12 @@ func crashReportTail(gameDir string, baseline map[string]bool) []string {
 		}
 	}
 	if newest == "" {
-		return nil
+		return "", nil
 	}
-	data, err := os.ReadFile(filepath.Join(dir, newest))
+	path := filepath.Join(dir, newest)
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return path, nil
 	}
 	lines := strings.Split(strings.TrimRight(string(data), "\r\n"), "\n")
 	const maxTailLines = 200
@@ -67,5 +69,5 @@ func crashReportTail(gameDir string, baseline map[string]bool) []string {
 	for i := range lines {
 		lines[i] = strings.TrimRight(lines[i], "\r")
 	}
-	return lines
+	return path, lines
 }

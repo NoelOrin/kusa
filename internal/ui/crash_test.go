@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/NoelOrin/kusa/internal/event"
@@ -44,14 +45,18 @@ func TestLaunchCrashShowsModalAndNavigates(t *testing.T) {
 	}
 }
 
-func TestLaunchCrashUnknownOrDisabledDoesNotShowModal(t *testing.T) {
+func TestLaunchCrashUnknownShowsModalAndDisabledDoesNot(t *testing.T) {
 	s := testState(PageLaunch)
 	s.applyEvent(event.Envelope{Topic: event.TopicLaunchExit, Payload: event.LaunchExit{
 		Instance: "survival", Code: 1, Err: "unknown", At: 1700000000, Cause: "unknown",
 	}})
-	if s.confirm != nil {
-		t.Fatalf("未知原因不应弹崩溃弹窗: %+v", s.confirm)
+	if s.confirm == nil {
+		t.Fatal("未知原因应弹崩溃弹窗")
 	}
+	if !strings.Contains(s.confirm.Body, "unknown") {
+		t.Fatalf("未知原因弹窗正文缺少原因摘要: %+v", s.confirm)
+	}
+	s.confirmCancel()
 	s.Settings.DisableCrashAnalysis = true
 	s.applyEvent(event.Envelope{Topic: event.TopicLaunchExit, Payload: event.LaunchExit{
 		Instance: "survival", Code: 1, Err: "oom", At: 1700000000, Cause: string(analysis.CauseOutOfMemory),
@@ -63,22 +68,55 @@ func TestLaunchCrashUnknownOrDisabledDoesNotShowModal(t *testing.T) {
 
 func TestExportCrashCallsCommandWithRequest(t *testing.T) {
 	s := testState(PageCrash)
-	s.Crashes = []CrashView{{At: 1700000000, Instance: "survival", Reason: "oom", Cause: "out_of_memory", Evidence: []string{"ev"}, LogPath: "/logs/x.log"}}
-	s.Commands.SelectSavePath = func(ctx context.Context, defaultName string) (string, error) {
-		if defaultName != "crash-survival-1700000000.txt" {
-			t.Errorf("默认崩溃报告文件名 = %q", defaultName)
-		}
-		return "/tmp/crash.txt", nil
-	}
+	s.Crashes = []CrashView{{At: 1700000000, Instance: "survival", Reason: "oom", Cause: "out_of_memory", Evidence: []string{"ev"}, LogPath: "/logs/x.log", CrashReportPath: "/logs/crash-1.txt"}}
 	var got CrashReportRequest
-	var dest string
-	s.Commands.ExportCrashReport = func(ctx context.Context, req CrashReportRequest, d string) error {
-		got, dest = req, d
-		return nil
+	s.Commands.ExportCrashReport = func(ctx context.Context, req CrashReportRequest) (string, error) {
+		got = req
+		return "/logs/crash-survival-1700000000.txt", nil
 	}
 	s.exportCrash(s.Crashes[0])
-	waitUI(t, s, func() bool { return dest != "" })
-	if got.Instance != "survival" || got.Cause != "out_of_memory" || got.Reason != "oom" || len(got.Evidence) != 1 || dest != "/tmp/crash.txt" {
-		t.Fatalf("导出请求 = %+v dest=%q", got, dest)
+	waitUI(t, s, func() bool { return s.confirm != nil })
+	if got.Instance != "survival" || got.Cause != "out_of_memory" || got.Reason != "oom" || len(got.Evidence) != 1 || got.CrashReportPath != "/logs/crash-1.txt" {
+		t.Fatalf("导出请求 = %+v", got)
+	}
+}
+
+func TestCrashDialogQuickActionsCopyAndExport(t *testing.T) {
+	s := testState(PageLaunch)
+	var copied, exported CrashReportRequest
+	s.Commands.CopyCrashReport = func(ctx context.Context, req CrashReportRequest) error {
+		copied = req
+		return nil
+	}
+	s.Commands.ExportCrashReport = func(ctx context.Context, req CrashReportRequest) (string, error) {
+		exported = req
+		return "/logs/crash.txt", nil
+	}
+	s.applyEvent(event.Envelope{Topic: event.TopicLaunchExit, Payload: event.LaunchExit{
+		Instance: "survival", Code: 1, Err: "oom", At: 1700000000,
+		Cause: string(analysis.CauseOutOfMemory), LogPath: "/logs/x.log", CrashReportPath: "/logs/crash-report.txt",
+	}})
+	if s.confirm == nil || len(s.confirm.Actions) < 2 {
+		t.Fatalf("崩溃弹窗缺少快捷操作: %+v", s.confirm)
+	}
+	dialog := s.confirm
+	dialog.Actions[0].OnClick()
+	waitUI(t, s, func() bool { return dialog.Note == s.tr(i18n.CrashCopied) })
+	dialog.Actions[1].OnClick()
+	waitUI(t, s, func() bool { return strings.Contains(dialog.Note, "/logs/crash.txt") })
+	if copied.Instance != "survival" || copied.CrashReportPath != "/logs/crash-report.txt" {
+		t.Fatalf("复制请求 = %+v", copied)
+	}
+	if exported.Instance != "survival" || exported.LogPath != "/logs/x.log" {
+		t.Fatalf("导出请求 = %+v", exported)
+	}
+	// 用户取消会话不应再被当作崩溃。
+	s.confirmCancel()
+	s.Crashes = nil
+	s.applyEvent(event.Envelope{Topic: event.TopicLaunchExit, Payload: event.LaunchExit{
+		Instance: "survival", Code: 143, Err: "exit code 143", At: 1700000001, Cancelled: true,
+	}})
+	if len(s.Crashes) != 0 || s.confirm != nil {
+		t.Fatalf("取消会话不应产生崩溃记录或弹窗: crashes=%+v confirm=%+v", s.Crashes, s.confirm)
 	}
 }

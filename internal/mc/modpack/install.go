@@ -85,7 +85,7 @@ func installPack(ctx context.Context, archive string, m Manifest, opts Options) 
 		}
 		clean := filepath.ToSlash(path.Clean(f.Path))
 		key := "download:" + clean
-		if !(st.isCompleted(key) && verifyFile(dest, f.SHA1, f.Size)) {
+		if !st.isCompleted(key) || !verifyFile(dest, f.SHA1, f.Size) {
 			url := f.URL
 			sha1Hex := f.SHA1
 			if url == "" {
@@ -131,7 +131,7 @@ func installPack(ctx context.Context, archive string, m Manifest, opts Options) 
 	if len(m.Overrides) > 0 {
 		zr, err := zip.OpenReader(archive)
 		if err != nil {
-			return fmt.Errorf("%w: 打开压缩包失败: %v", ErrInvalidPack, err)
+			return fmt.Errorf("%w: 打开压缩包失败: %w", ErrInvalidPack, err)
 		}
 		defer zr.Close()
 		byName := make(map[string]*zip.File, len(zr.File))
@@ -145,7 +145,7 @@ func installPack(ctx context.Context, archive string, m Manifest, opts Options) 
 			}
 			clean, err := cleanRelPath(o.Dest)
 			if err != nil {
-				return fmt.Errorf("%w: %v", ErrInvalidPack, err)
+				return fmt.Errorf("%w: %w", ErrInvalidPack, err)
 			}
 			dest, err := OverridePath(opts.InstanceDir, clean)
 			if err != nil {

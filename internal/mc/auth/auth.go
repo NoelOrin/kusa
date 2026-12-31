@@ -113,6 +113,16 @@ type LoginRequest struct {
 	Server string
 	// Prompt 在 Microsoft 登录时接收授权 URL；为空则调用系统浏览器。
 	Prompt func(url string) error
+	// OnDeviceCode 非空时 Microsoft 登录走设备代码流，并在等待授权时回调展示用户代码。
+	OnDeviceCode func(DeviceCodePrompt)
+}
+
+// DeviceCodePrompt 是 Microsoft 设备代码流展示给用户的验证信息。
+type DeviceCodePrompt struct {
+	// UserCode 是用户在验证页输入的代码。
+	UserCode string
+	// VerificationURL 是用户打开并输入代码的验证地址。
+	VerificationURL string
 }
 
 // Provider 是单个认证方式的实现。

@@ -261,7 +261,7 @@ func selectDefaultEntry(entries []Entry) Entry {
 
 // directProfile 校验直出型版本清单并生成 Profile。
 func directProfile(spec Spec, data []byte) (Profile, error) {
-	if _, err := validateManifest(data, spec.GameVersion); err != nil {
+	if err := validateManifest(data, spec.GameVersion); err != nil {
 		return Profile{}, err
 	}
 	id := spec.VersionID()
@@ -287,21 +287,21 @@ type manifestHead struct {
 
 // validateManifest 校验版本清单的 id、inheritsFrom 与 mainClass。
 // gameVersion 为空时不校验 inheritsFrom。
-func validateManifest(data []byte, gameVersion string) (manifestHead, error) {
+func validateManifest(data []byte, gameVersion string) error {
 	var head manifestHead
 	if err := json.Unmarshal(data, &head); err != nil {
-		return head, fmt.Errorf("loader: 解析版本清单失败: %w", errors.Join(ErrInvalidProfile, err))
+		return fmt.Errorf("loader: 解析版本清单失败: %w", errors.Join(ErrInvalidProfile, err))
 	}
 	if strings.TrimSpace(head.ID) == "" {
-		return head, fmt.Errorf("loader: 版本清单缺少 id: %w", ErrInvalidProfile)
+		return fmt.Errorf("loader: 版本清单缺少 id: %w", ErrInvalidProfile)
 	}
 	if head.InheritsFrom != "" && gameVersion != "" && head.InheritsFrom != gameVersion {
-		return head, fmt.Errorf("loader: 版本清单 inheritsFrom=%q 与游戏版本 %q 不一致: %w", head.InheritsFrom, gameVersion, ErrInvalidProfile)
+		return fmt.Errorf("loader: 版本清单 inheritsFrom=%q 与游戏版本 %q 不一致: %w", head.InheritsFrom, gameVersion, ErrInvalidProfile)
 	}
 	if strings.TrimSpace(head.MainClass) == "" {
-		return head, fmt.Errorf("loader: 版本清单缺少 mainClass: %w", ErrInvalidProfile)
+		return fmt.Errorf("loader: 版本清单缺少 mainClass: %w", ErrInvalidProfile)
 	}
-	return head, nil
+	return nil
 }
 
 // rewriteManifestID 把版本清单的 id 统一为 Profile 的权威 id。

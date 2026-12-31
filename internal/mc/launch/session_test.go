@@ -96,9 +96,9 @@ func fakeJavaScriptFile(t *testing.T, body string) string {
 	return path
 }
 
-func offlineIdentity(t *testing.T, name string) auth.Identity {
+func offlineIdentity(t *testing.T) auth.Identity {
 	t.Helper()
-	id, err := auth.NewOfflineProvider().Login(context.Background(), auth.LoginRequest{Username: name})
+	id, err := auth.NewOfflineProvider().Login(context.Background(), auth.LoginRequest{Username: "Steve"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,9 +163,29 @@ func TestBuildIncludesAuthVars(t *testing.T) {
 	}
 }
 
+func TestSessionCapturesNewCrashReportPath(t *testing.T) {
+	script := fakeJavaScriptFile(t, "mkdir -p crash-reports && printf '---- Minecraft Crash Report ----\\njava.lang.OutOfMemoryError\\n' > crash-reports/crash-new.txt && echo '[12:00:00] [main/ERROR]: java.lang.OutOfMemoryError: Java heap space' >&2 && exit 1")
+	opts := sessionOptions(t, script, offlineIdentity(t))
+	opts.AuthProvider = auth.NewOfflineProvider()
+	bus := event.NewBus()
+	sink := subscribeSink(bus)
+	s := NewSession(opts, bus)
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	res := s.Wait()
+	if res.CrashReportPath == "" || filepath.Base(res.CrashReportPath) != "crash-new.txt" {
+		t.Fatalf("CrashReportPath = %q", res.CrashReportPath)
+	}
+	_, exits := sink.snapshot()
+	if len(exits) != 1 || exits[0].CrashReportPath != res.CrashReportPath {
+		t.Fatalf("exit event CrashReportPath = %+v, want %q", exits, res.CrashReportPath)
+	}
+}
+
 func TestSessionPublishesOutputAndExit(t *testing.T) {
 	script := fakeJavaScriptFile(t, "echo '[12:00:00] [main/INFO]: hello from fake'\necho '[12:00:00] [main/ERROR]: java.lang.OutOfMemoryError: Java heap space' >&2\nexit 1")
-	opts := sessionOptions(t, script, offlineIdentity(t, "Steve"))
+	opts := sessionOptions(t, script, offlineIdentity(t))
 	opts.AuthProvider = auth.NewOfflineProvider()
 	bus := event.NewBus()
 	sink := subscribeSink(bus)
@@ -333,7 +353,7 @@ func TestSessionFailsWithoutSilentOfflineFallback(t *testing.T) {
 
 func TestSessionOutputSerialized(t *testing.T) {
 	script := fakeJavaScriptFile(t, "i=0\nwhile [ $i -lt 100 ]; do\n  echo \"[12:00:00] [main/INFO]: line $i\"\n  i=$((i+1))\ndone")
-	opts := sessionOptions(t, script, offlineIdentity(t, "Steve"))
+	opts := sessionOptions(t, script, offlineIdentity(t))
 	opts.AuthProvider = auth.NewOfflineProvider()
 	bus := event.NewBus()
 	sink := subscribeSink(bus)
@@ -361,7 +381,7 @@ func TestSessionOutputSerialized(t *testing.T) {
 
 func TestSessionCancelledKillsProcess(t *testing.T) {
 	script := fakeJavaScriptFile(t, "echo '[12:00:00] [main/INFO]: started'\nexec sleep 5")
-	opts := sessionOptions(t, script, offlineIdentity(t, "Steve"))
+	opts := sessionOptions(t, script, offlineIdentity(t))
 	opts.AuthProvider = auth.NewOfflineProvider()
 	bus := event.NewBus()
 	s := NewSession(opts, bus)
@@ -385,7 +405,7 @@ func TestSessionCancelledKillsProcess(t *testing.T) {
 
 func TestSessionGPUUnsupportedBlocksStart(t *testing.T) {
 	script := fakeJavaScriptFile(t, "touch started.marker")
-	opts := sessionOptions(t, script, offlineIdentity(t, "Steve"))
+	opts := sessionOptions(t, script, offlineIdentity(t))
 	opts.AuthProvider = auth.NewOfflineProvider()
 	opts.GPU = &fakeGPU{err: platform.ErrUnsupported}
 	opts.GPUPreference = platform.GPUHighPerf

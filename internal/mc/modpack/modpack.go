@@ -1,6 +1,6 @@
 // Package modpack 解析并安装六类 Minecraft 整合包。
 //
-// 本包只负责清单归一化、归档安全解包与安装编排；游戏版本安装与远程文件解析
+// 本包只负责清单归一化、归档安全解包、安装编排与整合包导出；游戏版本安装与远程文件解析
 // 通过 GameInstaller / FileResolver 由 app 注入，实例目录也由 app 传入。
 package modpack
 
@@ -150,7 +150,7 @@ func OverridePath(instanceDir, rel string) (string, error) {
 	}
 	clean, err := cleanRelPath(rel)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrInvalidPack, err)
+		return "", fmt.Errorf("%w: %w", ErrInvalidPack, err)
 	}
 	base, err := filepath.Abs(instanceDir)
 	if err != nil {

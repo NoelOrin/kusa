@@ -127,14 +127,16 @@ func TestFailuresCounted(t *testing.T) {
 
 func TestSpeedSnapshot(t *testing.T) {
 	m := NewManager(1)
-	go m.Run(context.Background(), []Task{{
-		Dest: "/tmp/speed",
-		Execute: func(_ context.Context, report func(int64)) error {
-			report(64 * 1024)
-			time.Sleep(350 * time.Millisecond)
-			return nil
-		},
-	}}, nil)
+	go func() {
+		_ = m.Run(context.Background(), []Task{{
+			Dest: "/tmp/speed",
+			Execute: func(_ context.Context, report func(int64)) error {
+				report(64 * 1024)
+				time.Sleep(350 * time.Millisecond)
+				return nil
+			},
+		}}, nil)
+	}()
 	time.Sleep(300 * time.Millisecond)
 	if got := m.Snapshot().Speed; got <= 0 {
 		t.Fatalf("Speed = %d, want > 0", got)

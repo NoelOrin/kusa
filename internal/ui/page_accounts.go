@@ -1,11 +1,15 @@
 package ui
 
 import (
+	"fmt"
+	"image"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"github.com/NoelOrin/kusa/internal/secrets"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 )
 
@@ -52,8 +56,8 @@ func (s *State) viewAccounts(c *ui.Context) {
 			if acc.ID != s.ActiveAccountID {
 				items = append(items, overlay.MenuItem{Key: "use", Label: s.tr(i18n.AccountUse)})
 			}
+			items = append(items, overlay.MenuItem{Key: "skin", Label: s.tr(i18n.AccountSkinView)})
 			items = append(items,
-				overlay.MenuItem{Key: "skin", Label: s.tr(i18n.AccountSkinView)},
 				overlay.MenuItem{Key: "logout", Label: s.tr(i18n.AccountLogout), Danger: true},
 			)
 			s.attachMenu(c, row, items, func(key string) {
@@ -99,9 +103,32 @@ func (s *State) viewAccounts(c *ui.Context) {
 			if s.AccountSkin.TextureURL != "" {
 				s.detailRow(c, i18n.AccountSkinTexture, s.AccountSkin.TextureURL)
 			}
+			if s.AccountSkin.CapeURL != "" {
+				s.detailRow(c, i18n.AccountSkinCape, s.AccountSkin.CapeURL)
+			}
+			if account.Method == "offline" {
+				uiHint(c, s.tr(i18n.AccountSkinOfflineHint))
+			}
+			if s.AccountSkin.TextureURL == "" {
+				uiHint(c, s.tr(i18n.AccountSkinNone))
+			} else {
+				s.ensureSkinPreview(account.ID)
+				uiLabel(c, s.tr(i18n.AccountSkinPreview))
+				img := s.skinPreviewImage
+				showImg := img != nil && s.skinPreviewFor == account.ID
+				tk := lobetheme.TokensOf(c)
+				ui.Box(c).Size(skinPreviewW, skinPreviewH).Shrink(0).Radius(12).Clip().Draw(func(p *ui.Painter, r ui.Rect) {
+					p.Fill(r, tk.PrimaryFillQuaternary, 12)
+					var src image.Image
+					if showImg {
+						src = img
+					}
+					drawSkinIsometric(p, r, src, s.AccountSkin.Model == "slim")
+				})
+			}
 		}
 		uiDivider(c)
-		if account.Method != "microsoft" {
+		if account.Method != "microsoft" && account.Method != "offline" {
 			uiHint(c, s.tr(i18n.AccountSkinUploadUnsupported))
 			return
 		}
@@ -120,7 +147,11 @@ func (s *State) viewAccounts(c *ui.Context) {
 		if upload.Clicked() {
 			s.uploadAccountSkin(account.ID)
 		}
-		uiHint(c, s.tr(i18n.AccountSkinUploadHint))
+		if account.Method == "offline" {
+			uiHint(c, s.tr(i18n.AccountSkinOfflineHint))
+		} else {
+			uiHint(c, s.tr(i18n.AccountSkinUploadHint))
+		}
 	})
 
 	uiCard(c, s.tr(i18n.AccountLoginTitle), func() {
@@ -141,7 +172,11 @@ func (s *State) viewAccounts(c *ui.Context) {
 			})
 			uiHint(c, s.tr(i18n.AccountOfflineHint))
 		case "microsoft":
-			uiHint(c, s.tr(i18n.AccountMicrosoftHint))
+			if secrets.MSClientIDValue() == "" {
+				uiHint(c, s.tr(i18n.AccountMicrosoftUnconfigured))
+			} else {
+				uiHint(c, s.tr(i18n.AccountMicrosoftHint))
+			}
 		case "yggdrasil":
 			s.formField(c, i18n.AccountUsername, func() {
 				field.Input(c, &s.AccountDraft.Username, field.InputProps{Variant: field.InputFilled, Placeholder: s.tr(i18n.AccountUsernamePlaceholder)})
@@ -149,9 +184,25 @@ func (s *State) viewAccounts(c *ui.Context) {
 			s.formField(c, i18n.AccountPassword, func() {
 				field.Input(c, &s.AccountDraft.Password, field.InputProps{Variant: field.InputFilled, Placeholder: s.tr(i18n.AccountPasswordPlaceholder)})
 			})
+			s.formField(c, i18n.AccountServerPreset, func() {
+				field.Select(c, &s.AccountDraft.ServerPreset, field.SelectProps{Variant: field.InputFilled,
+					Options: []field.SelectOption{
+						{Value: "", Label: s.tr(i18n.AccountServerPresetCustom)},
+						{Value: "littleskin", Label: "LittleSkin"},
+						{Value: "elyby", Label: "Ely.by"},
+					},
+				})
+				if url, ok := yggdrasilPresetURL(s.AccountDraft.ServerPreset); ok && s.accountPresetApplied != s.AccountDraft.ServerPreset {
+					s.accountPresetApplied = s.AccountDraft.ServerPreset
+					s.AccountDraft.Server = url
+				}
+			})
 			s.formField(c, i18n.AccountServer, func() {
 				field.Input(c, &s.AccountDraft.Server, field.InputProps{Variant: field.InputFilled, Placeholder: s.tr(i18n.AccountServerPlaceholder)})
 			})
+		}
+		if s.AccountDeviceCode != nil && s.AccountDraft.Method == "microsoft" {
+			uiHint(c, fmt.Sprintf(s.tr(i18n.AccountDeviceCodeHint), s.AccountDeviceCode.VerificationURL, s.AccountDeviceCode.UserCode))
 		}
 		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
 			btn := uiButton(c, s.tr(i18n.AccountLogin), 32)
@@ -160,6 +211,18 @@ func (s *State) viewAccounts(c *ui.Context) {
 			}
 		})
 	})
+}
+
+// yggdrasilPresetURL 返回 Yggdrasil 验证服务器预设对应的 API 根地址。
+func yggdrasilPresetURL(preset string) (string, bool) {
+	switch preset {
+	case "littleskin":
+		return "https://littleskin.cn/api/yggdrasil", true
+	case "elyby":
+		return "https://authserver.ely.by/api/authlib-injector", true
+	default:
+		return "", false
+	}
 }
 
 // accountMethodLabel 返回认证方式的中文展示名。

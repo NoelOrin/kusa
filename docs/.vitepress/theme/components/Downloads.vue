@@ -1,5 +1,44 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useData } from 'vitepress'
+
+const { lang, localeIndex } = useData()
+
+const texts = {
+  root: {
+    loading: '正在读取最新版本…',
+    failedBefore: '无法读取最新版本列表，请直接前往',
+    failedAfter: '下载。',
+    stable: '稳定版',
+    stableDesc: 'rc / 正式版',
+    dev: '开发版',
+    devDesc: 'alpha 预发布',
+    download: '下载',
+    missing: '暂无',
+    releaseNotes: '查看 Release 说明',
+    channelMissingBefore: '暂无该渠道版本，',
+    channelMissingAfter: '。',
+    footerBefore: '旧版本与更新日志见 ',
+    footerAfter: '。',
+  },
+  en: {
+    loading: 'Loading the latest releases…',
+    failedBefore: 'Unable to load the latest releases. Please download from',
+    failedAfter: '.',
+    stable: 'Stable',
+    stableDesc: 'rc / release',
+    dev: 'Development',
+    devDesc: 'alpha prerelease',
+    download: 'Download',
+    missing: 'Unavailable',
+    releaseNotes: 'View release notes',
+    channelMissingBefore: 'No releases in this channel yet. ',
+    channelMissingAfter: '.',
+    footerBefore: 'Older versions and changelogs are on ',
+    footerAfter: '.',
+  },
+}
+const t = computed(() => texts[localeIndex.value] ?? texts.root)
 
 type Asset = { name: string; browser_download_url: string }
 type Release = {
@@ -33,7 +72,7 @@ const binary = (r: Release, key: string) => {
   return r.assets.find((a) => a.name.endsWith('-' + key + ext))
 }
 const checksum = (r: Release) => r.assets.find((a) => a.name === 'SHA256SUMS.txt')
-const date = (r: Release) => new Date(r.published_at).toLocaleDateString('zh-CN')
+const date = (r: Release) => new Date(r.published_at).toLocaleDateString(lang.value)
 
 onMounted(async () => {
   try {
@@ -50,13 +89,20 @@ onMounted(async () => {
 
 <template>
   <div class="kusa-downloads">
-    <p v-if="loading" class="kusa-dl-hint">正在读取最新版本…</p>
+    <p v-if="loading" class="kusa-dl-hint">{{ t.loading }}</p>
     <p v-else-if="failed" class="kusa-dl-hint">
-      无法读取最新版本列表，请直接前往
-      <a href="https://github.com/NoelOrin/kusa/releases">GitHub Releases</a> 下载。
+      {{ t.failedBefore }}
+      <a href="https://github.com/NoelOrin/kusa/releases">GitHub Releases</a>{{ t.failedAfter }}
     </p>
     <div v-else class="kusa-dl-grid">
-      <section v-for="item in [{ key: 'stable', title: '稳定版', desc: 'rc / 正式版', release: stable() }, { key: 'dev', title: '开发版', desc: 'alpha 预发布', release: dev() }]" :key="item.key" class="kusa-dl-card">
+      <section
+        v-for="item in [
+          { key: 'stable', title: t.stable, desc: t.stableDesc, release: stable() },
+          { key: 'dev', title: t.dev, desc: t.devDesc, release: dev() },
+        ]"
+        :key="item.key"
+        class="kusa-dl-card"
+      >
         <h3>{{ item.title }} <span class="kusa-dl-tag">{{ item.desc }}</span></h3>
         <template v-if="item.release">
           <p class="kusa-dl-meta">
@@ -66,20 +112,22 @@ onMounted(async () => {
           <ul class="kusa-dl-list">
             <li v-for="p in platforms" :key="p.key">
               <span>{{ p.label }}</span>
-              <a v-if="binary(item.release, p.key)" :href="binary(item.release, p.key)!.browser_download_url">下载</a>
-              <span v-else class="kusa-dl-missing">暂无</span>
+              <a v-if="binary(item.release, p.key)" :href="binary(item.release, p.key)!.browser_download_url">{{ t.download }}</a>
+              <span v-else class="kusa-dl-missing">{{ t.missing }}</span>
             </li>
           </ul>
           <p class="kusa-dl-links">
             <a v-if="checksum(item.release)" :href="checksum(item.release)!.browser_download_url">SHA256SUMS.txt</a>
-            <a :href="item.release.html_url">查看 Release 说明</a>
+            <a :href="item.release.html_url">{{ t.releaseNotes }}</a>
           </p>
         </template>
-        <p v-else class="kusa-dl-hint">暂无该渠道版本，<a href="https://github.com/NoelOrin/kusa/releases">前往 Releases</a>。</p>
+        <p v-else class="kusa-dl-hint">
+          {{ t.channelMissingBefore }}<a href="https://github.com/NoelOrin/kusa/releases">GitHub Releases</a>{{ t.channelMissingAfter }}
+        </p>
       </section>
     </div>
     <p class="kusa-dl-hint">
-      旧版本与更新日志见 <a href="https://github.com/NoelOrin/kusa/releases">GitHub Releases</a>。
+      {{ t.footerBefore }}<a href="https://github.com/NoelOrin/kusa/releases">GitHub Releases</a>{{ t.footerAfter }}
     </p>
   </div>
 </template>

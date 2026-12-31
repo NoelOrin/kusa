@@ -94,6 +94,14 @@ func (s *State) sessionFor(instance string) (SessionView, bool) {
 // launchStageLabel 返回启动阶段的可读文案。
 func (s *State) launchStageLabel(stage string) string {
 	switch stage {
+	case "resolve":
+		return s.tr(i18n.HomeStageResolve)
+	case "preflight":
+		return s.tr(i18n.HomeStagePreflight)
+	case "java":
+		return s.tr(i18n.HomeStageJava)
+	case "prelaunch":
+		return s.tr(i18n.HomeStagePrelaunch)
 	case "starting":
 		return s.tr(i18n.HomeStageStarting)
 	case "log_seen":
@@ -178,7 +186,10 @@ func (s *State) viewLaunchContinueCard(c *ui.Context) {
 			ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
 				ui.Text(c, inst.Name).FontSize(17).FontWeight(700).LetterSpacing(-0.2).
 					TextColor(tk.Text).SingleLine()
-				meta := inst.VersionID
+				meta := instanceVersionLine(inst)
+				if inst.ModCount > 0 {
+					meta += " · " + fmt.Sprintf(s.tr(i18n.InstancesModCountShort), inst.ModCount)
+				}
 				if inst.Group != "" {
 					meta += " · " + s.tr(i18n.InstancesGroup) + ": " + inst.Group
 				}
@@ -366,9 +377,10 @@ func (s *State) applyLauncherVisibility() {
 	}
 	v := s.Settings.LauncherVisibility
 	if running && !s.hadSessions && v != "" && v != "keep" {
-		if v == "hideAndReopen" {
+		switch v {
+		case "hideAndReopen":
 			s.win.Hide()
-		} else if v == "minimizeAndReopen" {
+		case "minimizeAndReopen":
 			s.win.Minimize()
 		}
 		s.hiddenByLaunch = true

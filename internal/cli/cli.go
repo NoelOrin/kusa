@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 
 	"github.com/NoelOrin/kusa/internal/app"
-	"github.com/NoelOrin/kusa/internal/app/update"
 	"github.com/NoelOrin/kusa/internal/config"
+	"github.com/NoelOrin/kusa/internal/update"
 )
 
 // Version 是 kusa 的版本串；发布构建通过 -ldflags -X 注入 tag 版本。

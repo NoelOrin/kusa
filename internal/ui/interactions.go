@@ -42,8 +42,6 @@ func pageSettingID(p Page) string {
 		return "download.forge"
 	case PageDownloadNeoForge:
 		return "download.neoforge"
-	case PageDownloadCleanroom:
-		return "download.cleanroom"
 	case PageDownloadFabric:
 		return "download.fabric"
 	case PageDownloadLegacyFabric:
@@ -74,8 +72,10 @@ func pageSettingID(p Page) string {
 		return "setup.log"
 	case PageMultiplayer:
 		return "multiplayer"
-	case PageToolsTest:
-		return "tools.test"
+	case PageCrash:
+		return "tools.crash"
+	case PageTasks:
+		return "tools.tasks"
 	}
 	return ""
 }
@@ -169,8 +169,7 @@ func (s *State) registerShortcuts(c *ui.Context) {
 	c.OnWindowShortcut(ui.Cmd, ui.Key1, func() { s.SelectTab(TabLaunch) })
 	c.OnWindowShortcut(ui.Cmd, ui.Key2, func() { s.SelectTab(TabDownload) })
 	c.OnWindowShortcut(ui.Cmd, ui.Key3, func() { s.SelectTab(TabMultiplayer) })
-	c.OnWindowShortcut(ui.Cmd, ui.Key4, func() { s.SelectTab(TabTools) })
-	c.OnWindowShortcut(ui.Cmd, ui.Key5, func() { s.SelectTab(TabSetup) })
+	c.OnWindowShortcut(ui.Cmd, ui.Key4, func() { s.SelectTab(TabSetup) })
 	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() { s.Select(PageSetupLaunch) })
 	c.OnWindowShortcut(ui.Cmd, ui.KeyL, func() { s.Select(PageLogs) })
 	c.OnWindowShortcut(ui.Cmd, ui.KeyR, func() { s.refreshInstancesFromCommand() })
@@ -195,6 +194,13 @@ func (s *State) refreshInstancesFromCommand() {
 		}
 		return s.Commands.RefreshInstances(ctx)
 	}, nil)
+}
+
+// refreshInstancesNow 在 UI 线程同步刷新实例快照，供异步任务完成回调调用。
+func (s *State) refreshInstancesNow() {
+	if s.Commands.RefreshInstances != nil {
+		_ = s.Commands.RefreshInstances(context.Background())
+	}
 }
 
 // handleDroppedFiles 处理拖入窗口的文件：按页面与扩展名路由到导入动作。
@@ -297,22 +303,21 @@ func (s *State) handleDroppedFiles(paths []string) {
 
 // importInstancePath 导入指定路径的实例压缩包并在成功后刷新列表。
 func (s *State) importInstancePath(path string) {
+	var name string
 	s.spawn(func(ctx context.Context) error {
 		if s.Commands.ImportInstance == nil {
 			return errActionUnavailable
 		}
-		name, err := s.Commands.ImportInstance(ctx, path)
+		var err error
+		name, err = s.Commands.ImportInstance(ctx, path)
+		return err
+	}, func(err error) {
 		if err != nil {
-			return err
+			return
 		}
-		if s.Commands.RefreshInstances != nil {
-			if rerr := s.Commands.RefreshInstances(ctx); rerr != nil {
-				return rerr
-			}
-		}
+		s.refreshInstancesNow()
 		if s.Settings.AutoSelectInstance {
 			s.SelectedInstance = name
 		}
-		return nil
-	}, nil)
+	})
 }

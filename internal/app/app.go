@@ -14,15 +14,15 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
-	"github.com/NoelOrin/kusa/internal/app/update"
 	"github.com/NoelOrin/kusa/internal/config"
 	"github.com/NoelOrin/kusa/internal/event"
 	"github.com/NoelOrin/kusa/internal/log"
 	"github.com/NoelOrin/kusa/internal/mc/auth"
 	"github.com/NoelOrin/kusa/internal/mc/comp"
+	"github.com/NoelOrin/kusa/internal/mc/install"
 	"github.com/NoelOrin/kusa/internal/mc/instance"
+	"github.com/NoelOrin/kusa/internal/mc/java"
 	"github.com/NoelOrin/kusa/internal/mc/launch"
 	"github.com/NoelOrin/kusa/internal/mc/link"
 	"github.com/NoelOrin/kusa/internal/mc/loader"
@@ -32,6 +32,7 @@ import (
 	"github.com/NoelOrin/kusa/internal/store"
 	"github.com/NoelOrin/kusa/internal/theme"
 	"github.com/NoelOrin/kusa/internal/ui"
+	"github.com/NoelOrin/kusa/internal/update"
 )
 
 // App 是一次运行所需的全部依赖。
@@ -48,10 +49,12 @@ type App struct {
 	Root string
 	// DataDir 是应用数据目录（platform.DataDir()，已含 kusa）。
 	DataDir string
-	// InstancesDir 是实例根目录（<DataDir>/instances）。
+	// InstancesDir 是实例版本目录（<GameRoot>/versions），实例即版本目录。
 	InstancesDir string
 	// CacheDir 是缓存根目录（<DataDir>/cache）。
 	CacheDir string
+	// JavaDir 是托管 Java 安装根目录（<DataDir>/java）。
+	JavaDir string
 	// LogsDir 是日志目录（<DataDir>/logs）。
 	LogsDir string
 	// SecretsDir 是凭据目录（<DataDir>/secrets）。
@@ -72,9 +75,13 @@ type App struct {
 	Commands ui.Commands
 	// Log 是应用日志器。
 	Log *slog.Logger
+	// logLevel 是运行时可热切换的日志级别。
+	logLevel *slog.LevelVar
+	// logWriter 是所有启动器日志的脱敏写入口。
+	logWriter *log.ScrubWriter
 
 	stdout  io.Writer
-	logFile *os.File
+	logFile *log.File
 	release func() error
 
 	downloader *net.Downloader
@@ -86,7 +93,7 @@ type App struct {
 	servers    *serverStore
 	tunnel     *link.ExternalTunnel
 	checker    *update.Checker
-	installer  *versionInstaller
+	installer  *install.VersionInstaller
 	tasks      *taskTracker
 
 	mu      sync.Mutex
@@ -96,12 +103,15 @@ type App struct {
 	pendingUpdate update.Info
 	// applyingUpdate 表示更新正在应用，防止重复启动安装；受 mu 保护。
 	applyingUpdate bool
+	// instancesDirty 表示实例快照需要由 UI 线程重新拉取；受 mu 保护。
+	instancesDirty bool
 	baseCtx        context.Context
 	cancel         context.CancelFunc
 	unsubs         []func()
 	updateWG       sync.WaitGroup
 	sessionWG      sync.WaitGroup
 	sessions       map[string]*launch.Session
+	preparing      map[string]*launchPreparation
 }
 
 // New 组装一个 App。
@@ -131,35 +141,43 @@ func newApp(osImpl platform.OS, stdout io.Writer, version string) (*App, error) 
 	if v := strings.TrimSpace(cfg.Manage.GameRoot); v != "" {
 		root = v
 	}
-	instancesDir := filepath.Join(dataDir, "instances")
+	instancesDir := filepath.Join(root, "versions")
 	cacheDir := filepath.Join(dataDir, "cache")
 	logsDir := filepath.Join(dataDir, "logs")
 	secretsDir := filepath.Join(dataDir, "secrets")
-	for _, dir := range []string{dataDir, root, instancesDir, cacheDir, logsDir, secretsDir, filepath.Join(dataDir, theme.DirName)} {
+	javaDir := java.ManagedDir(dataDir)
+	for _, dir := range []string{dataDir, root, instancesDir, cacheDir, javaDir, logsDir, secretsDir, filepath.Join(dataDir, theme.DirName)} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("app: 创建目录 %s 失败: %w", dir, err)
 		}
 	}
 
-	var out io.Writer = stdout
+	out := stdout
 	if out == nil {
 		out = io.Discard
 	}
-	logger := log.New(out, log.Info)
-	var logFile *os.File
-	logPath := filepath.Join(logsDir, "launcher-"+time.Now().Format("20060102-150405")+".log")
-	if f, ferr := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); ferr == nil {
-		logFile = f
-		logger = log.New(io.MultiWriter(out, logFile), log.Info)
-	} else {
-		logger.Warn("无法打开日志文件", "path", logPath, "err", ferr)
+	level := log.LevelVar(levelFromLogConfig(cfg.Log))
+	home, _ := os.UserHomeDir()
+	logFile, ferr := log.OpenFile(logsDir, "launcher", log.MaxFileBytes)
+	sink := out
+	if ferr == nil {
+		sink = io.MultiWriter(out, logFile)
 	}
-	logger.Info("starting kusa", "platform", osImpl.Name(), "dataDir", dataDir)
+	logWriter := log.NewScrubWriter(sink, home)
+	logger := log.New(logWriter, level)
+	if ferr != nil {
+		logger.Warn("无法打开日志文件", "dir", logsDir, log.KeyErr, ferr)
+	}
+	logger.Info("starting kusa", "platform", osImpl.Name(), "dataDir", dataDir, "debug", cfg.Log.Debug)
+
+	if err := theme.RegisterUIFont(); err != nil {
+		logger.Warn("内置界面字体注册失败，回退到系统字体", log.KeyErr, err)
+	}
 
 	themes, themeErr := theme.Loader{Dir: filepath.Join(dataDir, theme.DirName)}.Load()
 	if themeErr != nil {
 		// 坏文件不该让启动器打不开。
-		logger.Warn("部分主题文件有问题", "err", themeErr)
+		logger.Warn("部分主题文件有问题", log.KeyErr, themeErr)
 	}
 	if themes == nil {
 		themes = map[string]theme.Theme{}
@@ -194,7 +212,7 @@ func newApp(osImpl platform.OS, stdout io.Writer, version string) (*App, error) 
 
 	manager, err := theme.NewManager(spec, dataDir)
 	if err != nil {
-		logger.Warn("主题不可用，回退到默认", "err", err)
+		logger.Warn("主题不可用，回退到默认", log.KeyErr, err)
 		manager, err = theme.NewManager(theme.Launcher(), dataDir)
 		if err != nil {
 			if logFile != nil {
@@ -203,6 +221,7 @@ func newApp(osImpl platform.OS, stdout io.Writer, version string) (*App, error) 
 			return nil, err
 		}
 	}
+	manager.SetFontFamily(cfg.UI.FontFamily)
 
 	lang := effectiveLanguage(cfg)
 	state := ui.NewState(lang)
@@ -212,7 +231,7 @@ func newApp(osImpl platform.OS, stdout io.Writer, version string) (*App, error) 
 	state.Themes = themes
 	state.Settings = settingsViewFromConfig(cfg)
 
-	return &App{
+	a := &App{
 		Platform:     osImpl,
 		Config:       cfg,
 		Version:      version,
@@ -221,16 +240,22 @@ func newApp(osImpl platform.OS, stdout io.Writer, version string) (*App, error) 
 		DataDir:      dataDir,
 		InstancesDir: instancesDir,
 		CacheDir:     cacheDir,
+		JavaDir:      javaDir,
 		LogsDir:      logsDir,
 		SecretsDir:   secretsDir,
 		Themes:       themes,
 		Theme:        manager,
 		UI:           state,
 		Log:          logger,
+		logLevel:     level,
+		logWriter:    logWriter,
 		stdout:       out,
 		logFile:      logFile,
 		sessions:     map[string]*launch.Session{},
-	}, nil
+		preparing:    map[string]*launchPreparation{},
+	}
+	a.syncLogRetention(cfg.Log)
+	return a, nil
 }
 
 // Run 启动窗口并进入事件循环。

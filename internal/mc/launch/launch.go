@@ -61,6 +61,8 @@ type ExitEvent struct {
 	Evidence []string
 	// LogPath 是会话日志路径；未落盘时为空。
 	LogPath string
+	// CrashReportPath 是本次会话新增的游戏崩溃报告路径；没有时为空。
+	CrashReportPath string
 	// Duration 是会话运行时长。
 	Duration time.Duration
 	// RefreshedIdentity 是令牌被刷新后的新身份，由 app 回写凭据存储。

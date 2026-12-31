@@ -3,7 +3,6 @@ package java
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"github.com/NoelOrin/kusa/internal/config"
 	"github.com/NoelOrin/kusa/internal/mc/version"
@@ -34,8 +33,8 @@ func Satisfies(rt Runtime, req Requirement) bool {
 // Pick 按用户偏好与自动扫描选出满足需求的 Java。
 //
 // 全局配置 JavaPath 非空时只探测并校验它，不满足或不可用即报错，不回退到扫描；
-// 否则扫描默认来源与 extraPaths，取最低满足版本。
-func Pick(ctx context.Context, cfg config.Launcher, req Requirement, extraPaths ...string) (Runtime, error) {
+// 否则扫描托管目录、配置的手动路径、opts.ExtraPaths 与系统默认来源，取最低满足版本。
+func Pick(ctx context.Context, cfg config.Launcher, req Requirement, opts Options) (Runtime, error) {
 	if cfg.JavaPath != "" {
 		rt, err := probeManual(ctx, cfg.JavaPath, req)
 		if err != nil {
@@ -43,26 +42,10 @@ func Pick(ctx context.Context, cfg config.Launcher, req Requirement, extraPaths 
 		}
 		return rt, nil
 	}
-	sources := NewDefaultSources(platform.Current())
-	var dirs []string
-	var files []string
-	for _, p := range extraPaths {
-		if info, err := os.Stat(p); err == nil {
-			if info.IsDir() {
-				dirs = append(dirs, p)
-			} else {
-				files = append(files, p)
-			}
-		} else {
-			files = append(files, p)
-		}
-	}
-	if len(dirs) > 0 {
-		sources = append(sources, DirSource{Roots: dirs})
-	}
-	if len(files) > 0 {
-		sources = append(sources, staticPathsSource{paths: files})
-	}
+	extra := make([]string, 0, len(opts.ExtraPaths)+len(cfg.JavaPaths))
+	extra = append(extra, opts.ExtraPaths...)
+	extra = append(extra, cfg.JavaPaths...)
+	sources := Options{ManagedDir: opts.ManagedDir, ExtraPaths: extra}.Sources(platform.Current())
 	result, err := (Scanner{Sources: sources}).Scan(ctx)
 	if err != nil {
 		return Runtime{}, err

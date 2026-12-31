@@ -220,12 +220,8 @@ func parseFabric(ctx context.Context, f *zip.File) (ModInfo, error) {
 	if v, ok := m.Depends["minecraft"]; ok {
 		info.MCVersion = v
 	}
-	for _, dep := range sortedDeps(m.Depends, true) {
-		info.Dependencies = append(info.Dependencies, dep)
-	}
-	for _, dep := range sortedDeps(m.Recommends, false) {
-		info.Dependencies = append(info.Dependencies, dep)
-	}
+	info.Dependencies = append(info.Dependencies, sortedDeps(m.Depends, true)...)
+	info.Dependencies = append(info.Dependencies, sortedDeps(m.Recommends, false)...)
 	return info, nil
 }
 
@@ -396,10 +392,24 @@ func parseModsToml(ctx context.Context, f *zip.File) (ModInfo, error) {
 	return info, nil
 }
 
+// FileError 是扫描时单个 mod 文件解析失败的记录，保留文件名供界面展示。
+type FileError struct {
+	// FileName 是失败的 mod 文件名（含 .disabled 后缀）。
+	FileName string
+	// Err 是解析失败的原因。
+	Err error
+}
+
+// Error 返回带文件名的错误描述。
+func (e FileError) Error() string { return fmt.Sprintf("mods: %s: %v", e.FileName, e.Err) }
+
+// Unwrap 暴露底层错误，供 errors.Is/As 判断。
+func (e FileError) Unwrap() error { return e.Err }
+
 // ScanDir 扫描目录下的 .jar 与 .jar.disabled 文件。
 //
 // 单个文件解析失败会进入 errs 而不阻断其余文件；fatal error 仅用于读取目录失败或取消。
-func ScanDir(ctx context.Context, modsDir string) ([]ModInfo, []error, error) {
+func ScanDir(ctx context.Context, modsDir string) ([]ModInfo, []FileError, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, fmt.Errorf("mods: 扫描已取消: %w", err)
 	}
@@ -412,7 +422,7 @@ func ScanDir(ctx context.Context, modsDir string) ([]ModInfo, []error, error) {
 	}
 	var (
 		out  []ModInfo
-		errs []error
+		errs []FileError
 	)
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
@@ -429,7 +439,7 @@ func ScanDir(ctx context.Context, modsDir string) ([]ModInfo, []error, error) {
 		path := filepath.Join(modsDir, name)
 		info, err := ParseJar(ctx, path)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("mods: %s: %w", name, err))
+			errs = append(errs, FileError{FileName: name, Err: err})
 			continue
 		}
 		out = append(out, info)

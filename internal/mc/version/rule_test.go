@@ -93,6 +93,67 @@ func TestArgumentUnmarshalObject(t *testing.T) {
 	}
 }
 
+func TestArgumentUnmarshalObjectStringValue(t *testing.T) {
+	raw := `{"rules":[{"action":"allow","features":{"is_demo_user":true}}],"value":"--demo"}`
+	var a Argument
+	if err := a.UnmarshalJSON([]byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Strings(); len(got) != 1 || got[0] != "--demo" {
+		t.Fatalf("Strings() = %v", got)
+	}
+	if len(a.Rules) != 1 || !a.Rules[0].Features["is_demo_user"] {
+		t.Fatalf("Rules = %+v", a.Rules)
+	}
+	encoded, err := a.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTrip Argument
+	if err := roundTrip.UnmarshalJSON(encoded); err != nil {
+		t.Fatalf("回写结果无法重新解析: %s: %v", encoded, err)
+	}
+	if got := roundTrip.Strings(); len(got) != 1 || got[0] != "--demo" || len(roundTrip.Rules) != 1 {
+		t.Fatalf("回写后 = %+v (json %s)", roundTrip, encoded)
+	}
+}
+
+func TestArgumentUnmarshalObjectStringArrayValue(t *testing.T) {
+	raw := `{"rules":[{"action":"allow"}],"value":["--quickPlayPath","${quickPlayPath}"]}`
+	var a Argument
+	if err := a.UnmarshalJSON([]byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Strings(); len(got) != 2 || got[0] != "--quickPlayPath" || got[1] != "${quickPlayPath}" {
+		t.Fatalf("Strings() = %v", got)
+	}
+	encoded, err := a.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTrip Argument
+	if err := roundTrip.UnmarshalJSON(encoded); err != nil {
+		t.Fatalf("回写结果无法重新解析: %s: %v", encoded, err)
+	}
+	if got := roundTrip.Strings(); len(got) != 2 || got[0] != "--quickPlayPath" {
+		t.Fatalf("回写后 Strings() = %v (json %s)", got, encoded)
+	}
+}
+
+func TestArgumentRejectsInvalidObjectValues(t *testing.T) {
+	for _, raw := range []string{
+		`{"rules":[{"action":"allow"}]}`,
+		`{"value":null}`,
+		`{"value":42}`,
+		`{"value":["--demo", 1]}`,
+	} {
+		var a Argument
+		if err := a.UnmarshalJSON([]byte(raw)); err == nil {
+			t.Errorf("非法对象 %s 应报错", raw)
+		}
+	}
+}
+
 func TestArgumentRejectsGarbage(t *testing.T) {
 	var a Argument
 	if err := a.UnmarshalJSON([]byte("42")); err == nil {

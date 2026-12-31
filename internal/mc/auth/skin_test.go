@@ -16,8 +16,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/NoelOrin/kusa/internal/config"
 )
 
 // testSkinPNG 生成一张满足 Minecraft 皮肤尺寸要求的 PNG。
@@ -82,10 +80,8 @@ func TestSetSkinMicrosoftUpload(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
-	cfg := config.Default()
-	cfg.MicrosoftClientID = "id"
-	cfg.MicrosoftRedirectURI = "http://127.0.0.1:0"
-	p := NewMicrosoftProvider(cfg, nil)
+	p := NewMicrosoftProvider(nil)
+	p.ClientID = "id"
 	p.Endpoints.SkinURL = srv.URL + "/skin"
 	if err := SetSkin(context.Background(), p, Token{AccessToken: "mc-token", Method: MethodMicrosoft}, data, "slim"); err != nil {
 		t.Fatal(err)
@@ -171,10 +167,8 @@ func TestSkinMicrosoftProfileParseSlimModel(t *testing.T) {
 		})
 	}))
 	defer srv.Close()
-	cfg := config.Default()
-	cfg.MicrosoftClientID = "id"
-	cfg.MicrosoftRedirectURI = "http://127.0.0.1:0"
-	p := NewMicrosoftProvider(cfg, nil)
+	p := NewMicrosoftProvider(nil)
+	p.ClientID = "id"
 	p.Endpoints.ProfileURL = srv.URL + "/profile"
 
 	dir := filepath.Join(t.TempDir(), "secrets")
@@ -211,10 +205,8 @@ func TestManagerSetSkinUploadsForMicrosoft(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
-	cfg := config.Default()
-	cfg.MicrosoftClientID = "id"
-	cfg.MicrosoftRedirectURI = "http://127.0.0.1:0"
-	p := NewMicrosoftProvider(cfg, nil)
+	p := NewMicrosoftProvider(nil)
+	p.ClientID = "id"
 	p.Endpoints.SkinURL = srv.URL + "/skin"
 
 	uuid := "550e8400-e29b-41d4-a716-446655440000"

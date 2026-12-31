@@ -79,31 +79,18 @@ func TestInstallWizardSubmitReturnsToSelection(t *testing.T) {
 	}
 }
 
-func TestInstallAndCreateCarryCustomInstanceLocation(t *testing.T) {
-	s := testState(PageDownloadInstall)
-	s.Download = DownloadDraft{Isolated: true}
-	s.selectInstallVersion(VersionOptionView{ID: "1.20.4", Type: "release"})
-	s.Download.InstanceLocation = "/Volumes/Data/mc/instances"
-	if got := s.installRequest().InstanceLocation; got != "/Volumes/Data/mc/instances" {
-		t.Fatalf("install request location = %q", got)
-	}
-
+func TestCreateInstanceUsesVersionsRootCommand(t *testing.T) {
 	n := testState(PageInstances)
-	n.NewInstance = InstanceDraft{Name: "scattered", VersionID: "1.20.4", Location: "/Volumes/Data/mc/instances"}
-	var name, version, location string
-	defaultCalled := false
+	n.NewInstance = InstanceDraft{Name: "scattered", VersionID: "1.20.4"}
+	var name, version string
 	n.Commands.CreateInstance = func(ctx context.Context, n, v string) error {
-		defaultCalled = true
-		return nil
-	}
-	n.Commands.CreateInstanceAt = func(ctx context.Context, n, v, loc string) error {
-		name, version, location = n, v, loc
+		name, version = n, v
 		return nil
 	}
 	n.createInstance()
 	waitUI(t, n, func() bool { return name != "" })
-	if defaultCalled || name != "scattered" || version != "1.20.4" || location != "/Volumes/Data/mc/instances" {
-		t.Fatalf("CreateInstanceAt args = %q/%q/%q defaultCalled=%v", name, version, location, defaultCalled)
+	if name != "scattered" || version != "1.20.4" {
+		t.Fatalf("CreateInstance args = %q/%q", name, version)
 	}
 }
 

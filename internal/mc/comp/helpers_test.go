@@ -36,11 +36,11 @@ func newTestClient(t *testing.T, modrinthBase, curseForgeBase string, keys KeyPr
 	return c
 }
 
-// writeJSON 以指定状态码写出 JSON 响应。
-func writeJSON(t *testing.T, w http.ResponseWriter, status int, v any) {
+// writeJSON 以 200 状态码写出 JSON 响应。
+func writeJSON(t *testing.T, w http.ResponseWriter, v any) {
 	t.Helper()
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
+	w.WriteHeader(http.StatusOK)
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		t.Errorf("编码响应失败: %v", err)
 	}

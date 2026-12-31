@@ -48,7 +48,7 @@ func TestResolveDownloadWithHTTPTest(t *testing.T) {
 	adoptiumAPIBase = srv.URL
 	t.Cleanup(func() { adoptiumAPIBase = oldBase })
 
-	plan, err := ResolveDownload(context.Background(), DownloadSpec{Major: 17, OS: "darwin", Arch: "arm64"})
+	plan, err := ResolveDownload(context.Background(), DownloadSpec{Major: 17, OS: "darwin", Arch: "arm64", DataDir: "/custom/data"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestResolveDownloadWithHTTPTest(t *testing.T) {
 	if plan.Size != int64(len(archiveBytes)) || plan.HomeSubdir != "Contents/Home" {
 		t.Fatalf("plan = %+v", plan)
 	}
-	if !strings.HasSuffix(plan.DestDir, filepath.Join("cache", "java", "eclipse-17-mac-aarch64-17.0.9+9")) {
+	if plan.DestDir != filepath.Join("/custom/data", "java", "eclipse-17-mac-aarch64-17.0.9+9") {
 		t.Fatalf("DestDir = %q", plan.DestDir)
 	}
 	// 与真实归档摘要不一致的 checksum 必须能被识别出来。

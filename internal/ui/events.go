@@ -30,6 +30,7 @@ func (s *State) Subscribe(bus *event.Bus) func() {
 		event.TopicConfigChanged,
 		event.TopicUpdateAvailable,
 		event.TopicUpdateProgress,
+		event.TopicAccountDeviceCode,
 	}
 	unsubs := make([]func(), 0, len(topics))
 	for _, topic := range topics {
@@ -37,6 +38,7 @@ func (s *State) Subscribe(bus *event.Bus) func() {
 			select {
 			case s.events <- event.Envelope{Topic: topic, Payload: payload}:
 			default:
+				s.eventDrops.Add(1)
 			}
 		}))
 	}
@@ -45,6 +47,14 @@ func (s *State) Subscribe(bus *event.Bus) func() {
 			unsub()
 		}
 	}
+}
+
+// DroppedEvents 返回因事件队列写满而丢弃的事件数。
+func (s *State) DroppedEvents() uint64 {
+	if s == nil {
+		return 0
+	}
+	return s.eventDrops.Load()
 }
 
 // drainEvents 在 UI 线程消费当前积压的事件并更新只读快照。
@@ -118,25 +128,49 @@ func (s *State) applyEvent(env event.Envelope) {
 		if !ok {
 			return
 		}
+		delete(s.LaunchStages, p.Instance)
 		s.setRunning(p.Instance, false)
+		if p.Cancelled {
+			return
+		}
 		if p.Err != "" || p.Code != 0 {
 			reason := p.Err
 			if reason == "" {
 				reason = fmt.Sprintf("%s %d", s.tr(i18n.CrashExitCode), p.Code)
 			}
-			s.Crashes = append(s.Crashes, CrashView{
+			crash := CrashView{
 				At: p.At, Instance: p.Instance, Reason: reason,
-				Cause: p.Cause, Evidence: append([]string(nil), p.Evidence...), LogPath: p.LogPath,
-			})
-			if titleKey, ok := crashCauseTitleKey(p.Cause); ok && !s.Settings.DisableCrashAnalysis {
-				s.askConfirm(ConfirmDialog{
-					Title:        s.tr(i18n.CrashDialogTitle),
-					Body:         fmt.Sprintf(s.tr(i18n.CrashDialogBody), s.tr(titleKey), reason),
-					ConfirmLabel: s.tr(i18n.CrashDialogAction),
-					CancelLabel:  s.tr(i18n.ActionClose),
-					OnConfirm:    func() { s.Select(PageCrash) },
+				Cause: p.Cause, Evidence: append([]string(nil), p.Evidence...),
+				LogPath: p.LogPath, CrashReportPath: p.CrashReportPath,
+			}
+			s.Crashes = append(s.Crashes, crash)
+			if s.Settings.DisableCrashAnalysis {
+				return
+			}
+			body := fmt.Sprintf(s.tr(i18n.CrashDialogBodyUnknown), reason)
+			if titleKey, ok := crashCauseTitleKey(p.Cause); ok {
+				body = fmt.Sprintf(s.tr(i18n.CrashDialogBody), s.tr(titleKey), reason)
+			}
+			req := crashRequestFromView(crash)
+			var dialog *ConfirmDialog
+			actions := []DialogAction{
+				{Label: s.tr(i18n.ActionCopyCrash), OnClick: func() { s.copyCrash(req, dialog) }},
+				{Label: s.tr(i18n.ActionExportCrash), OnClick: func() { s.exportCrashQuick(req, dialog) }},
+			}
+			if p.LogPath != "" {
+				actions = append(actions, DialogAction{
+					Label:   s.tr(i18n.ActionReveal),
+					OnClick: func() { s.reveal(p.LogPath) },
 				})
 			}
+			dialog = s.askConfirm(ConfirmDialog{
+				Title:        s.tr(i18n.CrashDialogTitle),
+				Body:         body,
+				ConfirmLabel: s.tr(i18n.CrashDialogAction),
+				CancelLabel:  s.tr(i18n.ActionClose),
+				Actions:      actions,
+				OnConfirm:    func() { s.Select(PageCrash) },
+			})
 		}
 	case event.TopicConfigChanged:
 		p, ok := env.Payload.(event.ConfigChanged)
@@ -149,12 +183,18 @@ func (s *State) applyEvent(env event.Envelope) {
 		if !ok {
 			return
 		}
-		if !s.UpdateApply.Active && !(s.UpdateApply.Ready && s.Update.Version == p.Version) {
+		if !s.UpdateApply.Active && (!s.UpdateApply.Ready || s.Update.Version != p.Version) {
 			s.UpdateApply = UpdateApplyView{}
 		}
 		s.Update = UpdateView{
 			Available: true, Version: p.Version, URL: p.URL, Notes: p.Notes, PublishedAt: p.PublishedAt,
 		}
+	case event.TopicAccountDeviceCode:
+		p, ok := env.Payload.(event.AccountDeviceCode)
+		if !ok {
+			return
+		}
+		s.AccountDeviceCode = &AccountDeviceCodeView{UserCode: p.UserCode, VerificationURL: p.VerificationURL}
 	case event.TopicUpdateProgress:
 		p, ok := env.Payload.(event.UpdateProgress)
 		if !ok || !s.UpdateApply.Active {

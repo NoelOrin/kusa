@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"image"
-	"image/color"
 	"testing"
 	"time"
 
@@ -16,10 +15,11 @@ import (
 	"github.com/NoelOrin/kusa/internal/ui/motion"
 )
 
-// themeFlashProbe 取样窗口四角与中心的像素，覆盖标题栏、侧栏与卡片区。
+// themeFlashProbe 取样窗口四角与中上方的像素，覆盖标题栏、侧栏与卡片区，
+// 避开中央的旋转加载图标。
 func themeFlashProbe(img *image.RGBA) []ui.Color {
 	b := img.Bounds()
-	pts := [][2]int{{2, 2}, {b.Dx() - 3, 2}, {2, b.Dy() - 3}, {b.Dx() - 3, b.Dy() - 3}, {b.Dx() / 2, b.Dy() / 2}}
+	pts := [][2]int{{2, 2}, {b.Dx() - 3, 2}, {2, b.Dy() - 3}, {b.Dx() - 3, b.Dy() - 3}, {b.Dx() / 2, b.Dy() / 4}}
 	out := make([]ui.Color, len(pts))
 	for i, pt := range pts {
 		c := img.RGBAAt(pt[0], pt[1])
@@ -28,34 +28,24 @@ func themeFlashProbe(img *image.RGBA) []ui.Color {
 	return out
 }
 
-// assertMacTrafficLights 断言 macOS 信号灯位于主题色块之上：三枚灯中心保持红/黄/绿。
-func assertMacTrafficLights(t *testing.T, img *image.RGBA) {
-	t.Helper()
-	want := []struct {
-		x, y int
-		c    color.RGBA
-	}{
-		{24, 22, color.RGBA{255, 95, 87, 255}},
-		{44, 22, color.RGBA{254, 188, 46, 255}},
-		{64, 22, color.RGBA{40, 200, 64, 255}},
-	}
-	for _, w := range want {
-		if got := img.RGBAAt(w.x, w.y); got != w.c {
-			t.Fatalf("信号灯应位于色块之上：(%d,%d) = %v，want %v", w.x, w.y, got, w.c)
+// themeFlashSpinnerSignature 返回窗口中央 40×40 区域的像素指纹，
+// 用于观察加载图标是否绘制与旋转。
+func themeFlashSpinnerSignature(img *image.RGBA, block ui.Color) (int, uint64) {
+	cx, cy := img.Bounds().Dx()/2, img.Bounds().Dy()/2
+	n, sum := 0, uint64(0)
+	for y := cy - 20; y < cy+20; y++ {
+		for x := cx - 20; x < cx+20; x++ {
+			c := img.RGBAAt(x, y)
+			if got := (ui.Color{R: c.R, G: c.G, B: c.B, A: c.A}); got != block {
+				n++
+				sum += uint64(x*31+y*17+1) * (uint64(c.R) + uint64(c.G)*3 + uint64(c.B)*7)
+			}
 		}
 	}
+	return n, sum
 }
 
-// assertWindowsCloseAbove 断言 Windows 关闭按钮的 X 图标位于色块之上（中心像素不等于色块颜色）。
-func assertWindowsCloseAbove(t *testing.T, img *image.RGBA, block ui.Color) {
-	t.Helper()
-	c := img.RGBAAt(826, 22)
-	got := ui.Color{R: c.R, G: c.G, B: c.B, A: c.A}
-	if got == block {
-		t.Fatalf("Windows 关闭按钮应位于色块之上：中心像素被色块覆盖为 %+v", got)
-	}
-}
-
+// testThemeFlashState 构造会切换主题的测试状态。
 func testThemeFlashState(t *testing.T) (*State, *theme.Manager) {
 	t.Helper()
 	s := testState(PageLaunch)
@@ -71,13 +61,10 @@ func testThemeFlashState(t *testing.T) (*State, *theme.Manager) {
 	return s, mgr
 }
 
-// TestThemeSwitchCoversWindowWithColorBlockAndFades 验证主题切换时整个窗口先变为满窗
-// 旧主色色块、渐变为新主色、停留后淡出露出新主题界面，最终动画结束不再维持覆盖层。
+// TestThemeSwitchCoversWindowWithColorBlockAndFades 验证主题切换时整个视图先变为满窗
+// 旧主色色块（系统窗口控件由系统绘制在视图之上，不受色块影响）、渐变为新主色、停留后
+// 淡出露出新主题界面，最终动画结束不再维持覆盖层。
 func TestThemeSwitchCoversWindowWithColorBlockAndFades(t *testing.T) {
-	oldDarwin := isDarwin
-	isDarwin = true
-	defer func() { isDarwin = oldDarwin }()
-
 	s, mgr := testThemeFlashState(t)
 	shu, ai := theme.Presets()[1], theme.Presets()[2]
 	from := mgr.Current().Config.Tokens(false).Primary
@@ -103,10 +90,9 @@ func TestThemeSwitchCoversWindowWithColorBlockAndFades(t *testing.T) {
 				t.Fatalf("%s: 色块应为 %+v，取样得到 %+v", label, want, c)
 			}
 		}
-		assertMacTrafficLights(t, img)
 	}
 
-	// 0ms：整个窗口被旧主色的实心色块填满，信号灯仍在其上。
+	// 0ms：整个视图被旧主色的实心色块填满（含标题栏区域）。
 	full("0ms", tester.Image(), from)
 
 	// 渐变中段：整窗像素已是旧新主色按关键帧曲线混合后的同一颜色。
@@ -123,9 +109,8 @@ func TestThemeSwitchCoversWindowWithColorBlockAndFades(t *testing.T) {
 			}
 		}
 	}
-	assertMacTrafficLights(t, tester.Image())
 
-	// 渐变完成：整个窗口变为新主色的实心色块，信号灯仍在其上。
+	// 渐变完成：整个视图变为新主色的实心色块。
 	tester.Advance(filledAt - midAt)
 	full("filled", tester.Image(), to)
 
@@ -139,7 +124,6 @@ func TestThemeSwitchCoversWindowWithColorBlockAndFades(t *testing.T) {
 	if fade == to || fade == ui.Hex("#ffffff") {
 		t.Fatalf("淡出中段应混合色块与界面，得到 %+v", fade)
 	}
-	assertMacTrafficLights(t, tester.Image())
 
 	// 结束：覆盖层完全透明，主题伴随动画自然收束后不再请求帧，界面已是新主题。
 	remaining := total - holdEnd - (total-holdEnd)/2
@@ -170,32 +154,49 @@ func TestThemeSwitchCoversWindowWithColorBlockAndFades(t *testing.T) {
 	full("replay-filled", tester.Image(), mgr.Current().Config.Tokens(false).Primary)
 }
 
-// TestThemeSwitchKeepsWindowsControlsAboveFlash 验证 Windows 风格窗口按钮同样画在色块之上。
-func TestThemeSwitchKeepsWindowsControlsAboveFlash(t *testing.T) {
-	oldDarwin := isDarwin
-	isDarwin = false
-	defer func() { isDarwin = oldDarwin }()
-
+// TestThemeFlashSpinsLoaderAtCenter 验证色块中央的旋转加载图标随动画转动，
+// 并在淡出后与色块一起消失。
+func TestThemeFlashSpinsLoaderAtCenter(t *testing.T) {
 	s, mgr := testThemeFlashState(t)
+	shu := theme.Presets()[1]
 	tester := ui.NewTester(s.View, 850, 500)
 	from := mgr.Current().Config.Tokens(false).Primary
-	s.applyConfigChanged(event.ConfigChanged{Theme: theme.Presets()[1].Name})
+	s.applyConfigChanged(event.ConfigChanged{Theme: shu.Name})
 	tester.Frame()
 	to := mgr.Current().Config.Tokens(false).Primary
 	frames := motion.ThemeFlash()
 
-	assertWindowsCloseAbove(t, tester.Image(), from)
-	tester.Advance(frames[1].At)
-	assertWindowsCloseAbove(t, tester.Image(), to)
+	first, sig := themeFlashSpinnerSignature(tester.Image(), from)
+	if first == 0 || sig == 0 {
+		t.Fatal("主题切换色块中央应绘制旋转加载图标")
+	}
+	frameStep := time.Second / 60
+	midAt := time.Duration(int((200*time.Millisecond)/frameStep)) * frameStep
+	tester.Advance(midAt)
+	block := motion.MixColor(from, to, frames[1].Ease(float32(midAt)/float32(frames[1].At)))
+	_, rotated := themeFlashSpinnerSignature(tester.Image(), block)
+	if rotated == 0 {
+		t.Fatal("旋转中段色块中央应仍显示加载图标")
+	}
+	if sig == rotated {
+		t.Fatal("加载图标应随帧旋转，而不是静止不动")
+	}
+
+	tester.Advance(frames[len(frames)-1].At)
+	for i := 0; i < 10 && tester.FramePending(); i++ {
+		tester.Advance(50 * time.Millisecond)
+	}
+	if s.themeFlashActive || tester.FramePending() {
+		t.Fatal("动画结束后应停止色块与加载图标绘制")
+	}
+	if got := mgr.Current().Theme.Name; got != shu.Name {
+		t.Fatalf("主题应已切到 %s，得到 %s", shu.Name, got)
+	}
 }
 
 // TestDarkModeTogglePlaysSameFullWindowFlash 验证浅色/暗色切换也走同一满窗色块过渡：
-// 旧主色色块 → 缓入快出到新主色 → 停留 → 淡出到暗色界面；信号灯同样保持在色块之上。
+// 旧主色色块 → 缓入快出到新主色 → 停留 → 淡出到暗色界面（系统窗口控件始终浮在视图之上）。
 func TestDarkModeTogglePlaysSameFullWindowFlash(t *testing.T) {
-	oldDarwin := isDarwin
-	isDarwin = true
-	defer func() { isDarwin = oldDarwin }()
-
 	s, mgr := testThemeFlashState(t)
 	// 与 app.SetConfig 一致：先更新共享主题表与管理器，再广播配置变更让界面同步。
 	s.Commands.SetThemeMode = func(_ context.Context, mode string) error {
@@ -231,7 +232,6 @@ func TestDarkModeTogglePlaysSameFullWindowFlash(t *testing.T) {
 				t.Fatalf("%s: 色块应为 %+v，取样得到 %+v", label, want, c)
 			}
 		}
-		assertMacTrafficLights(t, tester.Image())
 	}
 
 	full("0ms", from)

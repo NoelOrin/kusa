@@ -74,7 +74,7 @@ func Ping(ctx context.Context, addr string, timeout time.Duration) (Status, erro
 	}
 	st, err = ParseLegacyStatus(data)
 	if err != nil {
-		return Status{}, fmt.Errorf("%w: %v", ErrBadResponse, err)
+		return Status{}, fmt.Errorf("%w: %w", ErrBadResponse, err)
 	}
 	st.Host = host
 	st.Port = port
@@ -107,16 +107,16 @@ func classifyPingError(ctx, pctx context.Context, err error) error {
 		return ctx.Err()
 	}
 	if errors.Is(pctx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("%w: %v", ErrTimeout, err)
+		return fmt.Errorf("%w: %w", ErrTimeout, err)
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
-		return fmt.Errorf("%w: %v", ErrTimeout, err)
+		return fmt.Errorf("%w: %w", ErrTimeout, err)
 	}
 	if errors.Is(err, ErrBadResponse) {
 		return err
 	}
-	return fmt.Errorf("%w: %v", ErrBadResponse, err)
+	return fmt.Errorf("%w: %w", ErrBadResponse, err)
 }
 
 // modernPing 执行 1.7+ 握手与状态查询；第二个返回值表示是否应回退旧版探测。
@@ -169,7 +169,7 @@ func readStatusResponse(r *bufio.Reader, first byte) (Status, error) {
 	}
 	packetID, err := readVarInt(bytes.NewReader(body))
 	if err != nil {
-		return Status{}, fmt.Errorf("%w: 读取包 id 失败: %v", ErrBadResponse, err)
+		return Status{}, fmt.Errorf("%w: 读取包 id 失败: %w", ErrBadResponse, err)
 	}
 	if packetID == 255 {
 		return Status{}, fmt.Errorf("%w: 服务器返回踢出包", ErrBadResponse)
@@ -179,18 +179,18 @@ func readStatusResponse(r *bufio.Reader, first byte) (Status, error) {
 	}
 	rest := bytes.NewReader(body)
 	if _, err := readVarInt(rest); err != nil {
-		return Status{}, fmt.Errorf("%w: 读取状态包 id 失败: %v", ErrBadResponse, err)
+		return Status{}, fmt.Errorf("%w: 读取状态包 id 失败: %w", ErrBadResponse, err)
 	}
 	jsonLen, err := readVarInt(rest)
 	if err != nil {
-		return Status{}, fmt.Errorf("%w: 读取状态字符串长度失败: %v", ErrBadResponse, err)
+		return Status{}, fmt.Errorf("%w: 读取状态字符串长度失败: %w", ErrBadResponse, err)
 	}
 	if jsonLen < 0 || jsonLen > maxStatusPayload {
 		return Status{}, fmt.Errorf("%w: 状态 JSON 长度 %d 无效", ErrBadResponse, jsonLen)
 	}
 	payload := make([]byte, jsonLen)
 	if _, err := io.ReadFull(rest, payload); err != nil {
-		return Status{}, fmt.Errorf("%w: 状态 JSON 不完整: %v", ErrBadResponse, err)
+		return Status{}, fmt.Errorf("%w: 状态 JSON 不完整: %w", ErrBadResponse, err)
 	}
 	return ParseStatus(payload)
 }

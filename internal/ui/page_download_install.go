@@ -25,7 +25,7 @@ type installLoaderOption struct {
 	label i18n.Key
 }
 
-// installLoaderOptions 与 PCL CE 安装配置页一致：按固定顺序排列主加载器与附加加载器。
+// installLoaderOptions 按固定顺序排列主加载器与附加加载器。
 var installLoaderOptions = []installLoaderOption{
 	{kind: "forge", label: i18n.NavDownloadForge},
 	{kind: "neoforge", label: i18n.NavDownloadNeoForge},
@@ -199,7 +199,7 @@ func formatVersionDate(raw string) string {
 	return t.Local().Format("2006-01-02")
 }
 
-// versionIcon 按版本分类返回行首图标，对应 PCL CE 的方块图标语义。
+// versionIcon 按版本分类返回行首图标。
 func versionIcon(v VersionOptionView) *ui.SVG {
 	switch version.Classify(version.Summary{ID: v.ID, Type: v.Type, ReleaseTime: v.ReleaseTime}) {
 	case version.CategoryRelease:
@@ -298,7 +298,7 @@ func (s *State) refreshInstallDefaultName() {
 	s.Download.InstanceName = name
 }
 
-// defaultInstallName 按 PCL CE 的命名规则拼接实例名：版本号加各加载器后缀。
+// defaultInstallName 拼接默认实例名：版本号加各加载器后缀。
 func (s *State) defaultInstallName() string {
 	base := strings.TrimSpace(s.Download.VersionID)
 	if base == "" {
@@ -346,7 +346,7 @@ func (s *State) mainLoaderVersion(kind string) string {
 	return s.Download.LoaderVersion
 }
 
-// uniqueInstallName 在默认名与现有实例重名时追加 (2)、(3)…，对齐 PCL CE。
+// uniqueInstallName 在默认名与现有实例重名时追加 (2)、(3)…。
 func (s *State) uniqueInstallName(base string) string {
 	if base == "" {
 		return ""
@@ -405,29 +405,13 @@ func (s *State) viewInstallConfig(c *ui.Context) {
 		if s.Commands.InstanceRoot != nil {
 			root := s.Commands.InstanceRoot()
 			if root != "" {
-				location := strings.TrimSpace(s.Download.InstanceLocation)
-				if location == "" {
-					location = root
-				}
-				shown := location
+				shown := root
 				if name := strings.TrimSpace(s.Download.InstanceName); name != "" {
-					shown = filepath.Join(location, name)
+					shown = filepath.Join(root, name)
 				}
 				ui.Column(c).FillWidth().Gap(2).Children(func() {
 					uiLabel(c, s.tr(i18n.DownloadInstanceLocation))
 					uiValue(c, shown)
-				})
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-					if s.Commands.SelectFolder != nil {
-						if btn := uiButtonSecondary(c, s.tr(i18n.ActionChangeLocation)); btn.Clicked() {
-							s.chooseInstanceLocation(&s.Download.InstanceLocation)
-						}
-					}
-					if location != root {
-						if btn := uiLinkButton(c, s.tr(i18n.ActionResetLocation)); btn.Clicked() {
-							s.Download.InstanceLocation = ""
-						}
-					}
 				})
 				uiHint(c, s.tr(i18n.DownloadInstanceLocationHint))
 			}
@@ -514,7 +498,6 @@ func (s *State) installRequest() InstallRequest {
 	d := s.Download
 	req := InstallRequest{
 		InstanceName:             strings.TrimSpace(d.InstanceName),
-		InstanceLocation:         strings.TrimSpace(d.InstanceLocation),
 		VersionID:                strings.TrimSpace(d.VersionID),
 		Isolated:                 d.Isolated,
 		LoaderID:                 strings.TrimSpace(d.LoaderID),
@@ -905,7 +888,7 @@ func (s *State) clearInstallLoader(kind string) {
 	s.refreshInstallDefaultName()
 }
 
-// loaderApplicable 按游戏版本判断是否展示该加载器卡片，沿用 PCL CE 的适用范围。
+// loaderApplicable 按游戏版本判断是否展示该加载器卡片。
 func loaderApplicable(kind, gameVersion string) bool {
 	if gameVersion == "" {
 		return false

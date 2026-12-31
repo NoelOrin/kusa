@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -54,6 +55,8 @@ type DownloadSpec struct {
 	Arch string
 	// Vendor 是发行商（Adoptium vendor 参数）；空为 eclipse（Temurin）。
 	Vendor string
+	// DataDir 是启动器数据目录；空时使用 platform.Current().DataDir()。
+	DataDir string
 }
 
 // DownloadPlan 是一次 Java 下载与安装计划。
@@ -66,7 +69,7 @@ type DownloadPlan struct {
 	SHA256 string
 	// HomeSubdir 是归档顶层目录下的 Java home 相对路径（macOS 为 Contents/Home）。
 	HomeSubdir string
-	// DestDir 是安装目标目录（<DataDir>/cache/java/<vendor>-<major>-<os>-<arch>-<version>）。
+	// DestDir 是安装目标目录（<DataDir>/java/<vendor>-<major>-<os>-<arch>-<version>）。
 	DestDir string
 	// Size 是归档字节数。
 	Size int64
@@ -192,9 +195,12 @@ func ResolveDownload(ctx context.Context, spec DownloadSpec) (DownloadPlan, erro
 	if version == "" {
 		return DownloadPlan{}, fmt.Errorf("java: %w: 发行版缺少版本号", ErrDownloadFailed)
 	}
-	dataDir, err := platform.Current().DataDir()
-	if err != nil {
-		return DownloadPlan{}, fmt.Errorf("java: %w: 获取数据目录失败: %w", ErrDownloadFailed, err)
+	dataDir := strings.TrimSpace(spec.DataDir)
+	if dataDir == "" {
+		dataDir, err = platform.Current().DataDir()
+		if err != nil {
+			return DownloadPlan{}, fmt.Errorf("java: %w: 获取数据目录失败: %w", ErrDownloadFailed, err)
+		}
 	}
 	leaf := fmt.Sprintf("%s-%d-%s-%s-%s", vendor, spec.Major, osName, arch, sanitizePathPart(version))
 	plan := DownloadPlan{
@@ -202,7 +208,7 @@ func ResolveDownload(ctx context.Context, spec DownloadSpec) (DownloadPlan, erro
 		ArchiveURL: pkg.Link,
 		SHA256:     strings.ToLower(strings.TrimSpace(pkg.Checksum)),
 		HomeSubdir: "",
-		DestDir:    filepath.Join(dataDir, "cache", "java", leaf),
+		DestDir:    filepath.Join(ManagedDir(dataDir), leaf),
 		Size:       pkg.Size,
 	}
 	if osName == "mac" {
@@ -397,7 +403,7 @@ func extractTarGz(ctx context.Context, archivePath, dest string, emit func(int64
 			return err
 		}
 		hdr, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
@@ -412,7 +418,7 @@ func extractTarGz(ctx context.Context, archivePath, dest string, emit func(int64
 			if err := os.MkdirAll(target, 0o755); err != nil {
 				return err
 			}
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}

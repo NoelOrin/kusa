@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/NoelOrin/kusa/internal/log"
 	"github.com/NoelOrin/kusa/internal/net/queue"
 	"github.com/NoelOrin/kusa/internal/net/quota"
 	"github.com/NoelOrin/kusa/internal/net/rangedl"
@@ -75,6 +77,8 @@ type Downloader struct {
 	PreferMojang bool
 	// Limiter 是全局连接配额与限速器；零值使用共享的默认限制器。
 	Limiter *quota.Limiter
+	// Log 是可选的结构化日志器。
+	Log *slog.Logger
 
 	managerOnce sync.Once
 	manager     *queue.Manager
@@ -190,6 +194,7 @@ func (d *Downloader) fetchAll(ctx context.Context, urls []string, task Task, lim
 	tmp := task.Dest + ".part"
 
 	var lastErr error
+	logger := log.OrDiscard(d.Log)
 	for _, u := range urls {
 		for attempt := 0; attempt < maxSourceAttempts; attempt++ {
 			if err := ctx.Err(); err != nil {
@@ -203,6 +208,7 @@ func (d *Downloader) fetchAll(ctx context.Context, urls []string, task Task, lim
 				return fmt.Errorf("net: 下载已取消: %w", ctx.Err())
 			}
 			lastErr = err
+			logger.Debug("下载源尝试失败", log.KeyDest, task.Dest, log.KeySource, u, "attempt", attempt+1, log.KeyErr, err)
 			if errors.Is(err, ErrChecksumMismatch) || errors.Is(err, ErrLengthMismatch) {
 				// 内容校验失败不能续传，丢弃后从头重下。
 				_ = os.Remove(tmp)
@@ -222,6 +228,7 @@ func (d *Downloader) fetchAll(ctx context.Context, urls []string, task Task, lim
 	if lastErr == nil {
 		return fmt.Errorf("net: %s 没有可用地址", task.Dest)
 	}
+	logger.Warn("下载全部地址失败", log.KeyDest, task.Dest, "urls", len(urls), log.KeyErr, lastErr)
 	return fmt.Errorf("net: 下载 %s 全部地址失败: %w", task.Dest, lastErr)
 }
 

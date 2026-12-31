@@ -5,35 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/NoelOrin/kusa/internal/store"
+	"github.com/NoelOrin/kusa/internal/secrets"
 )
-
-type xorProtector struct{ key byte }
-
-func (x xorProtector) Protect(plaintext []byte) ([]byte, error) {
-	out := append([]byte("KUSA"), plaintext...)
-	for i := range out {
-		out[i] ^= x.key
-	}
-	return out, nil
-}
-
-func (x xorProtector) Unprotect(ciphertext []byte) ([]byte, error) {
-	out := append([]byte(nil), ciphertext...)
-	for i := range out {
-		out[i] ^= x.key
-	}
-	if len(out) < 4 || string(out[:4]) != "KUSA" {
-		return nil, errors.New("bad magic")
-	}
-	return out[4:], nil
-}
 
 func TestCurseForgeSearchProjectFilesAndDownloadURL(t *testing.T) {
 	ctx := context.Background()
@@ -47,7 +23,7 @@ func TestCurseForgeSearchProjectFilesAndDownloadURL(t *testing.T) {
 			q.Get("sortOrder") != "desc" || q.Get("index") != "0" || q.Get("pageSize") != "10" {
 			t.Errorf("搜索查询参数不符: %v", q)
 		}
-		writeJSON(t, w, http.StatusOK, map[string]any{
+		writeJSON(t, w, map[string]any{
 			"data": []map[string]any{{
 				"id": 238222, "gameId": 432, "name": "Just Enough Items", "slug": "jei",
 				"summary": "物品配方", "downloadCount": 500, "classId": 6,
@@ -66,14 +42,14 @@ func TestCurseForgeSearchProjectFilesAndDownloadURL(t *testing.T) {
 		"dateModified": "2024-01-02T03:04:05Z",
 	}
 	mux.HandleFunc("/v1/mods/238222", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, http.StatusOK, map[string]any{"data": modJSON})
+		writeJSON(t, w, map[string]any{"data": modJSON})
 	})
 	mux.HandleFunc("/v1/mods/238222/files", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if q.Get("index") != "0" || q.Get("pageSize") != "50" || q.Get("gameVersion") != "" || q.Get("modLoaderType") != "" {
 			t.Errorf("文件查询参数不符: %v", q)
 		}
-		writeJSON(t, w, http.StatusOK, map[string]any{
+		writeJSON(t, w, map[string]any{
 			"data": []map[string]any{{
 				"id": 999, "modId": 238222, "displayName": "JEI 1.0", "fileName": "jei-1.0.jar",
 				"releaseType": 1, "fileDate": "2024-01-01T00:00:00Z", "fileLength": 321,
@@ -89,7 +65,7 @@ func TestCurseForgeSearchProjectFilesAndDownloadURL(t *testing.T) {
 		})
 	})
 	mux.HandleFunc("/v1/mods/238222/files/999/download-url", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, http.StatusOK, map[string]any{"data": "https://cdn.example/jei.jar"})
+		writeJSON(t, w, map[string]any{"data": "https://cdn.example/jei.jar"})
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-api-key") != "cf-secret" {
@@ -195,7 +171,7 @@ func TestCurseForgeDataPackAndWorldClassIDs(t *testing.T) {
 		var gotClassID string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotClassID = r.URL.Query().Get("classId")
-			writeJSON(t, w, http.StatusOK, map[string]any{
+			writeJSON(t, w, map[string]any{
 				"data":       []map[string]any{},
 				"pagination": map[string]any{"index": 0, "pageSize": 20, "resultCount": 0, "totalCount": 0},
 			})
@@ -252,7 +228,7 @@ func TestCurseForgeFilesByIDs(t *testing.T) {
 		if r.Method != http.MethodPost {
 			t.Errorf("方法 = %s，期望 POST", r.Method)
 		}
-		writeJSON(t, w, http.StatusOK, map[string]any{
+		writeJSON(t, w, map[string]any{
 			"data": []map[string]any{{
 				"id": 777, "modId": 111, "displayName": "Dep 1", "fileName": "dep.jar",
 				"releaseType": 1, "fileDate": "2024-01-01T00:00:00Z", "fileLength": 10,
@@ -279,37 +255,25 @@ func TestCurseForgeFilesByIDs(t *testing.T) {
 	}
 }
 
-func TestSecretKeyProvider(t *testing.T) {
+func TestBuiltinKeyProvider(t *testing.T) {
 	ctx := context.Background()
-	dir := t.TempDir()
-	p := xorProtector{key: 0x33}
-	kp := NewSecretKeyProvider(dir, p)
-
-	if _, err := kp.CurseForgeAPIKey(ctx); !errors.Is(err, ErrAPIKeyMissing) {
-		t.Fatalf("未配置时错误 = %v，期望 ErrAPIKeyMissing", err)
+	// 未注入时回退环境变量（开发构建）。
+	t.Setenv("KUSA_CURSEFORGE_API_KEY", "  env-key  ")
+	if got, err := (BuiltinKeyProvider{}).CurseForgeAPIKey(ctx); err != nil || got != "env-key" {
+		t.Fatalf("环境变量 key = (%q, %v)", got, err)
 	}
-	if err := kp.SetCurseForgeAPIKey(ctx, "  cf-key-123  "); err != nil {
-		t.Fatalf("SetCurseForgeAPIKey() 出错: %v", err)
+	// 构建注入值优先于环境变量。
+	old := secrets.CurseForgeAPIKey
+	secrets.CurseForgeAPIKey = "builtin-key"
+	t.Cleanup(func() { secrets.CurseForgeAPIKey = old })
+	if got, err := (BuiltinKeyProvider{}).CurseForgeAPIKey(ctx); err != nil || got != "builtin-key" {
+		t.Fatalf("内置 key = (%q, %v)", got, err)
 	}
-	got, err := kp.CurseForgeAPIKey(ctx)
-	if err != nil || got != "cf-key-123" {
-		t.Fatalf("CurseForgeAPIKey() = (%q, %v)，期望 cf-key-123", got, err)
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, SecretCurseForgeAPIKey+".enc"))
-	if err != nil {
-		t.Fatalf("读取密文失败: %v", err)
-	}
-	if strings.Contains(string(raw), "cf-key-123") {
-		t.Error("密文文件不应包含明文 key")
-	}
-	if _, err := store.GetSecret(ctx, dir, p, SecretCurseForgeAPIKey); err != nil {
-		t.Errorf("store.GetSecret() 读取失败: %v", err)
-	}
-	if err := kp.SetCurseForgeAPIKey(ctx, "   "); err == nil {
-		t.Error("空白 key 写入应报错")
-	}
-	if _, err := NewSecretKeyProvider(dir, nil).CurseForgeAPIKey(ctx); err == nil || errors.Is(err, ErrAPIKeyMissing) {
-		t.Errorf("缺少 protector 应返回能力错误而非 ErrAPIKeyMissing: %v", err)
+	// 都没有时返回 ErrAPIKeyMissing。
+	secrets.CurseForgeAPIKey = ""
+	t.Setenv("KUSA_CURSEFORGE_API_KEY", "")
+	if _, err := (BuiltinKeyProvider{}).CurseForgeAPIKey(ctx); !errors.Is(err, ErrAPIKeyMissing) {
+		t.Fatalf("缺 key 错误 = %v，期望 ErrAPIKeyMissing", err)
 	}
 }
 

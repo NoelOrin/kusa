@@ -10,6 +10,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"github.com/NoelOrin/kusa/internal/secrets"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 	"github.com/NoelOrin/kusa/internal/ui/motion"
 )
@@ -122,6 +123,9 @@ func (s *State) viewCompSearch(c *ui.Context) {
 		if s.Page == PageDownloadWorld {
 			uiHint(c, s.tr(i18n.CompWorldFallback))
 		}
+		if s.CompSource == "curseforge" && secrets.CurseForgeAPIKeyValue() == "" {
+			uiHint(c, s.tr(i18n.CompCurseForgeUnavailable))
+		}
 		if s.CompSearching {
 			uiHint(c, s.tr(i18n.CompSearching))
 		}
@@ -163,7 +167,7 @@ func (s *State) viewCompSearch(c *ui.Context) {
 	})
 }
 
-// compProjectRow 绘制 PCL 式资源行：图标、标题/简介/标签/统计，点击进入详情，右侧收藏按钮。
+// compProjectRow 绘制资源行：图标、标题/简介/标签/统计，点击进入详情，右侧收藏按钮。
 func (s *State) compProjectRow(c *ui.Context, p CompProjectView) {
 	tk := lobetheme.TokensOf(c)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
@@ -292,6 +296,20 @@ func (s *State) viewCompDetail(c *ui.Context) {
 			})
 		})
 		uiHint(c, s.tr(i18n.CompTargetHint)+" "+s.instanceLabel())
+		if projectType == "datapack" {
+			if s.compTargetWorldFor != s.SelectedInstance {
+				s.CompTargetWorld = ""
+				s.compTargetWorldFor = s.SelectedInstance
+			}
+			s.loadSaves()
+			options := make([]field.SelectOption, 0, len(s.Saves))
+			for _, sv := range s.Saves {
+				options = append(options, field.SelectOption{Value: sv.ID, Label: sv.Name})
+			}
+			uiLabel(c, s.tr(i18n.CompDataPackTargetWorld))
+			field.Select(c, &s.CompTargetWorld, field.SelectProps{Variant: field.InputFilled, Options: options})
+			uiHint(c, s.tr(i18n.CompDataPackTargetHint))
+		}
 		if s.CompFilesLoading {
 			uiHint(c, s.tr(i18n.CompSearching))
 			return

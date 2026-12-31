@@ -13,6 +13,14 @@ import (
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 )
 
+// DialogAction 是弹窗正文中的次级快捷操作。
+type DialogAction struct {
+	// Label 是按钮文案。
+	Label string
+	// OnClick 在用户点击按钮时调用。
+	OnClick func()
+}
+
 // ConfirmDialog 是一个窗内确认弹窗的只读快照与确认动作。
 type ConfirmDialog struct {
 	// Title 是弹窗标题。
@@ -23,12 +31,16 @@ type ConfirmDialog struct {
 	ConfirmLabel string
 	// CancelLabel 是取消按钮文案；空时使用通用取消文案。
 	CancelLabel string
+	// Note 是正文下方的状态提示（如“已复制”“已导出到 …”）。
+	Note string
+	// Actions 是正文内的次级快捷操作按钮。
+	Actions []DialogAction
 	// OnConfirm 在用户确认后、弹窗关闭后调用。
 	OnConfirm func()
 }
 
 // askConfirm 打开一个确认弹窗。
-func (s *State) askConfirm(d ConfirmDialog) {
+func (s *State) askConfirm(d ConfirmDialog) *ConfirmDialog {
 	if d.CancelLabel == "" {
 		d.CancelLabel = s.tr(i18n.ActionCancel)
 	}
@@ -37,6 +49,7 @@ func (s *State) askConfirm(d ConfirmDialog) {
 	}
 	s.confirm = &d
 	s.confirmOpen = true
+	return s.confirm
 }
 
 // confirmAccept 模拟用户点击确认按钮；供测试与键盘快捷键复用。
@@ -81,6 +94,20 @@ func (s *State) viewConfirm(c *ui.Context) {
 		Width:      420,
 	}, func() {
 		ui.Text(c, d.Body).FontSize(12.5).LineHeight(1.7).TextColor(tk.TextSecondary)
+		if d.Note != "" {
+			ui.Text(c, d.Note).FontSize(11.5).TextColor(tk.Primary).LineHeight(1.7)
+		}
+		if len(d.Actions) > 0 {
+			ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+				for _, act := range d.Actions {
+					action := act
+					btn := uiButtonSecondary(c, action.Label)
+					if btn.Clicked() && action.OnClick != nil {
+						action.OnClick()
+					}
+				}
+			})
+		}
 	})
 	switch {
 	case ok:

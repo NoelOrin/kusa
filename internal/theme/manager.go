@@ -21,6 +21,15 @@ type Manager struct {
 	current *Resolved
 	// forcedDark 是用户强制的明暗；为 nil 表示跟随系统。
 	forcedDark *bool
+	// fontFamily 是用户选择的界面字体族；空表示内置思源黑体。
+	fontFamily string
+}
+
+// SetFontFamily 设置界面字体族（空恢复内置字体）；下一次应用主题生效。
+func (m *Manager) SetFontFamily(family string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.fontFamily = family
 }
 
 // NewManager 构建并应用初始主题。
@@ -98,21 +107,29 @@ func (m *Manager) Current() *Resolved {
 
 // Apply 在当前帧应用主题。
 //
-// 强制明暗时改写 Context 的主题；跟随系统时直接交给 Config。
+// 直接使用主题 Config 持有的 ui.Theme 并覆写字体，保持 TokensOf 的主题色反查映射。
 func (m *Manager) Apply(c *ui.Context) {
 	m.mu.RLock()
 	resolved := m.current
 	forced := m.forcedDark
+	font := m.fontFamily
 	m.mu.RUnlock()
 
 	if resolved == nil {
 		return
 	}
+	dark := c.Theme().Dark
 	if forced != nil {
-		c.SetTheme(resolved.Config.Theme(*forced))
-		return
+		dark = *forced
 	}
-	resolved.Config.Apply(c)
+	t := resolved.Config.Theme(dark)
+	switch {
+	case font != "":
+		t.Font = font + ", " + UIFontFamily
+	case t.Font != UIFontFamily:
+		t.Font = UIFontFamily
+	}
+	c.SetTheme(t)
 }
 
 // ApplyWindow 把外观写到窗口选项。

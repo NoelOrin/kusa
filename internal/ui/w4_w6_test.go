@@ -44,6 +44,41 @@ func TestLaunchStageEventUpdatesState(t *testing.T) {
 	}
 }
 
+// 启动准备阶段的四个阶段都要映射到独立文案，而不是统一落到「正在启动…」。
+func TestLaunchStageLabelsCoverPreparationStages(t *testing.T) {
+	s := testState(PageLaunch)
+	for _, tc := range []struct {
+		stage string
+		key   i18n.Key
+	}{
+		{"resolve", i18n.HomeStageResolve},
+		{"preflight", i18n.HomeStagePreflight},
+		{"java", i18n.HomeStageJava},
+		{"prelaunch", i18n.HomeStagePrelaunch},
+	} {
+		if got, want := s.launchStageLabel(tc.stage), s.tr(tc.key); got != want {
+			t.Fatalf("stage %q = %q, want %q", tc.stage, got, want)
+		}
+	}
+}
+
+// 启动准备结束（含取消）后清掉准备阶段，避免下次启动显示上次残留的阶段。
+func TestLaunchStageClearedAfterLaunchReturns(t *testing.T) {
+	s := testState(PageLaunch)
+	s.LaunchStages["survival"] = "preflight"
+	done := make(chan struct{})
+	s.Commands.Launch = func(ctx context.Context, name string) error {
+		close(done)
+		return nil
+	}
+	s.launchSelected()
+	<-done
+	waitUI(t, s, func() bool {
+		_, ok := s.LaunchStages["survival"]
+		return !ok
+	})
+}
+
 func TestLaunchSkinImageDecodes(t *testing.T) {
 	s := testState(PageLaunch)
 	s.Accounts = []AccountView{{ID: "acc1", Username: "Steve", Method: "offline"}}
@@ -162,10 +197,10 @@ func TestWindowShortcutsSwitchTabsAndRevealHidden(t *testing.T) {
 	if tab, ok := TabOfPage(s.Page); !ok || tab != TabDownload {
 		t.Fatalf("Cmd+2 后页面 = %v", s.Page)
 	}
-	tt.Key(ui.Cmd, ui.Key5)
+	tt.Key(ui.Cmd, ui.Key4)
 	tt.Frame()
 	if tab, _ := TabOfPage(s.Page); tab != TabSetup {
-		t.Fatalf("Cmd+5 后页面 = %v", s.Page)
+		t.Fatalf("Cmd+4 后页面 = %v", s.Page)
 	}
 	tt.Key(0, ui.KeyF12)
 	tt.Frame()

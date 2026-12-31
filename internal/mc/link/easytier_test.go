@@ -157,16 +157,3 @@ func TestExternalTunnelStopUnsupported(t *testing.T) {
 type onlyStart struct{}
 
 func (onlyStart) Start(ctx context.Context, path string, args, env []string) error { return nil }
-
-func TestUnsupportedRoomClient(t *testing.T) {
-	var client RoomClient = UnsupportedRoomClient{}
-	if _, err := client.Join(context.Background(), "123456"); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("Join err = %v", err)
-	}
-	if err := client.Leave(context.Background()); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("Leave err = %v", err)
-	}
-	if _, err := client.Peers(context.Background()); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("Peers err = %v", err)
-	}
-}

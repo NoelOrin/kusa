@@ -144,7 +144,7 @@ func findJavaUnder(ctx context.Context, root, exe string) ([]string, error) {
 		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // 目录不可读时跳过该目录
 		}
 		for _, e := range entries {
 			if !e.IsDir() {
@@ -232,6 +232,47 @@ func NewDefaultSources(os platform.OS) []Source {
 		os = platform.Current()
 	}
 	return []Source{PathSource{}, DirSource{}, RegistrySource{Reader: os}}
+}
+
+// Options 描述系统默认来源之外的 Java 发现范围。
+type Options struct {
+	// ManagedDir 是启动器托管 Java 安装的根目录；空表示不扫描托管目录。
+	ManagedDir string
+	// ExtraPaths 是用户手动添加的 Java 可执行文件或目录。
+	ExtraPaths []string
+}
+
+// Sources 返回按优先级排列的候选取源：托管目录、手动路径、系统默认来源。
+//
+// 托管目录排在前面，避免同一份运行时被系统来源抢先认领后无法在管理页删除；
+// 手动路径同理排在系统默认来源之前。
+func (o Options) Sources(plat platform.OS) []Source {
+	if plat == nil {
+		plat = platform.Current()
+	}
+	sources := make([]Source, 0, 5)
+	if strings.TrimSpace(o.ManagedDir) != "" {
+		sources = append(sources, DirSource{Roots: []string{o.ManagedDir}})
+	}
+	var dirs, files []string
+	for _, p := range o.ExtraPaths {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if info, err := os.Stat(p); err == nil && info.IsDir() {
+			dirs = append(dirs, p)
+		} else {
+			files = append(files, p)
+		}
+	}
+	if len(dirs) > 0 {
+		sources = append(sources, DirSource{Roots: dirs})
+	}
+	if len(files) > 0 {
+		sources = append(sources, staticPathsSource{paths: files})
+	}
+	return append(sources, NewDefaultSources(plat)...)
 }
 
 // Scan 发现、去重、并发探测候选 Java。

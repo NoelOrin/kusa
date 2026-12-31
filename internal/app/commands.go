@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,12 +11,11 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
-	updater "github.com/NoelOrin/kusa/internal/app/update"
 	"github.com/NoelOrin/kusa/internal/config"
 	"github.com/NoelOrin/kusa/internal/event"
+	"github.com/NoelOrin/kusa/internal/log"
 	"github.com/NoelOrin/kusa/internal/mc/auth"
 	"github.com/NoelOrin/kusa/internal/mc/install"
 	"github.com/NoelOrin/kusa/internal/mc/instance"
@@ -31,108 +29,127 @@ import (
 	"github.com/NoelOrin/kusa/internal/store"
 	"github.com/NoelOrin/kusa/internal/ui"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
+	updater "github.com/NoelOrin/kusa/internal/update"
 )
 
 // buildCommands 把各域方法装配为 ui.Commands，是唯一的接线处。
 func (a *App) buildCommands() ui.Commands {
 	return ui.Commands{
-		Launch:                  a.cmdLaunch,
-		InstallVersion:          a.cmdInstallVersion,
-		CheckInstall:            a.cmdCheckInstall,
-		ListInstallAddonFiles:   a.cmdListInstallAddonFiles,
-		InstanceRoot:            func() string { return a.InstancesDir },
-		InstanceRoots:           a.cmdInstanceRoots,
-		SelectFolder:            a.cmdSelectFolder,
-		AddInstanceRoot:         a.cmdAddInstanceRoot,
-		ListPackageVersions:     a.cmdListPackageVersions,
-		SaveMinecraftVersion:    a.cmdSaveMinecraftVersion,
-		SaveMinecraftServer:     a.cmdSaveMinecraftServer,
-		SaveLoaderPackage:       a.cmdSaveLoaderPackage,
-		ImportModpack:           a.cmdImportModpack,
-		SearchComp:              a.cmdSearchComp,
-		ListVersions:            a.cmdListMinecraftVersions,
-		ListLoaderVersions:      a.cmdListLoaderVersions,
-		CompFiles:               a.cmdCompFiles,
-		CompProject:             a.cmdCompProject,
-		SaveCompFile:            a.cmdSaveCompFile,
-		CompFavorites:           a.cmdCompFavorites,
-		ToggleCompFavorite:      a.cmdToggleCompFavorite,
-		CompFavoriteGroups:      a.cmdCompFavoriteGroups,
-		CreateCompFavoriteGroup: a.cmdCreateCompFavoriteGroup,
-		RenameCompFavoriteGroup: a.cmdRenameCompFavoriteGroup,
-		DeleteCompFavoriteGroup: a.cmdDeleteCompFavoriteGroup,
-		SetCompFavoriteGroup:    a.cmdSetCompFavoriteGroup,
-		CheckModUpdates:         a.cmdCheckModUpdates,
-		UpdateCompMod:           a.cmdUpdateCompMod,
-		InstallComp:             a.cmdInstallComp,
-		ListAccounts:            a.cmdListAccounts,
-		LoginAccount:            a.cmdLoginAccount,
-		SetActiveAccount:        a.cmdSetActiveAccount,
-		LogoutAccount:           a.cmdLogoutAccount,
-		GetAccountSkin:          a.cmdGetAccountSkin,
-		UploadAccountSkin:       a.cmdUploadAccountSkin,
-		GetInstanceMods:         a.cmdGetInstanceMods,
-		SetModEnabled:           a.cmdSetModEnabled,
-		ImportMod:               a.cmdImportMod,
-		DeleteMod:               a.cmdDeleteMod,
-		TrashMod:                a.cmdTrashMod,
-		SaveInstance:            a.cmdSaveInstance,
-		RenameInstance:          a.cmdRenameInstance,
-		DeleteInstance:          a.cmdDeleteInstance,
-		TrashInstance:           a.cmdTrashInstance,
-		ExportInstance:          a.cmdExportInstance,
-		ExportModpack:           a.cmdExportModpack,
-		ImportInstance:          a.cmdImportInstance,
-		CopyInstance:            a.cmdCopyInstance,
-		RefreshInstances:        a.cmdRefreshInstances,
-		ListSaves:               a.cmdListSaves,
-		ImportSave:              a.cmdImportSave,
-		DeleteSave:              a.cmdDeleteSave,
-		TrashSave:               a.cmdTrashSave,
-		ExportSave:              a.cmdExportSave,
-		ListJava:                a.cmdListJava,
-		InstallJava:             a.cmdInstallJava,
-		SnapshotTasks:           a.cmdSnapshotTasks,
-		CancelTask:              a.cmdCancelTask,
-		RetryTask:               a.cmdRetryTask,
-		ListSessions:            a.cmdListSessions,
-		CancelLaunch:            a.cmdCancelLaunch,
-		KillLaunch:              a.cmdKillLaunch,
-		ExportStack:             a.cmdExportStack,
-		ExportCrashReport:       a.cmdExportCrashReport,
-		ExportSettings:          a.cmdExportSettings,
-		ImportSettings:          a.cmdImportSettings,
-		ListFeedback:            a.cmdListFeedback,
-		GetAccountSkinImage:     a.cmdGetAccountSkinImage,
-		ReadTextFile:            a.cmdReadTextFile,
-		CreateInstance:          a.cmdCreateInstance,
-		CreateInstanceAt:        a.cmdCreateInstanceAt,
-		SaveSettings:            a.cmdSaveSettings,
-		SaveTheme:               a.cmdSaveTheme,
-		DeleteTheme:             a.cmdDeleteTheme,
-		SetThemeMode:            a.cmdSetThemeMode,
-		ResetTheme:              a.cmdResetTheme,
-		SelectFile:              a.cmdSelectFile,
-		SelectPNGFile:           a.cmdSelectPNGFile,
-		SelectImageFile:         a.cmdSelectImageFile,
-		OpenURL:                 a.cmdOpenURL,
-		SelectSavePath:          a.cmdSelectSavePath,
-		RevealPath:              a.cmdRevealPath,
-		PingServer:              a.cmdPingServer,
-		AddServer:               a.cmdAddServer,
-		UpdateServer:            a.cmdUpdateServer,
-		DeleteServer:            a.cmdDeleteServer,
-		CopyServerAddr:          a.cmdCopyServerAddr,
-		StartTunnel:             a.cmdStartTunnel,
-		StopTunnel:              a.cmdStopTunnel,
-		TunnelStatus:            a.cmdTunnelStatus,
-		JoinRoom:                a.cmdJoinRoom,
-		ExportLogs:              a.cmdExportLogs,
-		CleanProcesses:          a.cmdCleanProcesses,
-		CheckUpdate:             a.cmdCheckUpdate,
-		ApplyUpdate:             a.cmdApplyUpdate,
-		FetchAnnouncement:       a.cmdFetchAnnouncement,
-		CopyText:                a.cmdCopyText,
+		Launch:                   a.cmdLaunch,
+		InstallVersion:           a.cmdInstallVersion,
+		CheckInstall:             a.cmdCheckInstall,
+		ListInstallAddonFiles:    a.cmdListInstallAddonFiles,
+		InstanceRoot:             func() string { return a.instances.VersionsRoot() },
+		ListPackageVersions:      a.cmdListPackageVersions,
+		SaveMinecraftVersion:     a.cmdSaveMinecraftVersion,
+		SaveMinecraftServer:      a.cmdSaveMinecraftServer,
+		SaveLoaderPackage:        a.cmdSaveLoaderPackage,
+		ImportModpack:            a.cmdImportModpack,
+		SearchComp:               a.cmdSearchComp,
+		ListVersions:             a.cmdListMinecraftVersions,
+		ListLoaderVersions:       a.cmdListLoaderVersions,
+		CompFiles:                a.cmdCompFiles,
+		CompProject:              a.cmdCompProject,
+		SaveCompFile:             a.cmdSaveCompFile,
+		CompFavorites:            a.cmdCompFavorites,
+		ToggleCompFavorite:       a.cmdToggleCompFavorite,
+		CompFavoriteGroups:       a.cmdCompFavoriteGroups,
+		CreateCompFavoriteGroup:  a.cmdCreateCompFavoriteGroup,
+		RenameCompFavoriteGroup:  a.cmdRenameCompFavoriteGroup,
+		DeleteCompFavoriteGroup:  a.cmdDeleteCompFavoriteGroup,
+		SetCompFavoriteGroup:     a.cmdSetCompFavoriteGroup,
+		CheckModUpdates:          a.cmdCheckModUpdates,
+		UpdateCompMod:            a.cmdUpdateCompMod,
+		InstallComp:              a.cmdInstallComp,
+		ListAccounts:             a.cmdListAccounts,
+		LoginAccount:             a.cmdLoginAccount,
+		SetActiveAccount:         a.cmdSetActiveAccount,
+		LogoutAccount:            a.cmdLogoutAccount,
+		GetAccountSkin:           a.cmdGetAccountSkin,
+		UploadAccountSkin:        a.cmdUploadAccountSkin,
+		GetInstanceMods:          a.cmdGetInstanceMods,
+		ListInstancePacks:        a.cmdListInstancePacks,
+		ImportInstancePack:       a.cmdImportInstancePack,
+		DeleteInstancePack:       a.cmdDeleteInstancePack,
+		ReinstallInstance:        a.cmdReinstallInstance,
+		ListInstanceScreenshots:  a.cmdListInstanceScreenshots,
+		ReadInstanceScreenshot:   a.cmdReadInstanceScreenshot,
+		DeleteInstanceScreenshot: a.cmdDeleteInstanceScreenshot,
+		SetModEnabled:            a.cmdSetModEnabled,
+		ImportMod:                a.cmdImportMod,
+		DeleteMod:                a.cmdDeleteMod,
+		TrashMod:                 a.cmdTrashMod,
+		SaveInstance:             a.cmdSaveInstance,
+		RenameInstance:           a.cmdRenameInstance,
+		DeleteInstance:           a.cmdDeleteInstance,
+		TrashInstance:            a.cmdTrashInstance,
+		ExportInstance:           a.cmdExportInstance,
+		ExportModpack:            a.cmdExportModpack,
+		ImportInstance:           a.cmdImportInstance,
+		CopyInstance:             a.cmdCopyInstance,
+		RefreshInstances:         a.cmdRefreshInstances,
+		InstancesDirty:           a.instancesDirtyNow,
+		CreateInstanceCategory:   a.cmdCreateInstanceCategory,
+		RenameInstanceCategory:   a.cmdRenameInstanceCategory,
+		DeleteInstanceCategory:   a.cmdDeleteInstanceCategory,
+		SetInstanceCategory:      a.cmdSetInstanceCategory,
+		ToggleInstanceFavorite:   a.cmdToggleInstanceFavorite,
+		SetInstanceHidden:        a.cmdSetInstanceHidden,
+		ListSaves:                a.cmdListSaves,
+		ImportSave:               a.cmdImportSave,
+		DeleteSave:               a.cmdDeleteSave,
+		TrashSave:                a.cmdTrashSave,
+		ExportSave:               a.cmdExportSave,
+		RenameSave:               a.cmdRenameSave,
+		CopySave:                 a.cmdCopySave,
+		ListSaveDatapacks:        a.cmdListSaveDatapacks,
+		ImportSaveDatapack:       a.cmdImportSaveDatapack,
+		DeleteSaveDatapack:       a.cmdDeleteSaveDatapack,
+		ListJava:                 a.cmdListJava,
+		InstallJava:              a.cmdInstallJava,
+		AddJava:                  a.cmdAddJava,
+		RemoveJava:               a.cmdRemoveJava,
+		SnapshotTasks:            a.cmdSnapshotTasks,
+		CancelTask:               a.cmdCancelTask,
+		CleanProcesses:           a.cmdCleanProcesses,
+		RetryTask:                a.cmdRetryTask,
+		ListSessions:             a.cmdListSessions,
+		CancelLaunch:             a.cmdCancelLaunch,
+		KillLaunch:               a.cmdKillLaunch,
+		ExportStack:              a.cmdExportStack,
+		ExportCrashReport:        a.cmdExportCrashReport,
+		CopyCrashReport:          a.cmdCopyCrashReport,
+		ExportSettings:           a.cmdExportSettings,
+		ImportSettings:           a.cmdImportSettings,
+		ListFeedback:             a.cmdListFeedback,
+		GetAccountSkinImage:      a.cmdGetAccountSkinImage,
+		ReadTextFile:             a.cmdReadTextFile,
+		CreateInstance:           a.cmdCreateInstance,
+		SaveSettings:             a.cmdSaveSettings,
+		SaveTheme:                a.cmdSaveTheme,
+		DeleteTheme:              a.cmdDeleteTheme,
+		SetThemeMode:             a.cmdSetThemeMode,
+		ResetTheme:               a.cmdResetTheme,
+		SelectFile:               a.cmdSelectFile,
+		SelectPNGFile:            a.cmdSelectPNGFile,
+		SelectImageFile:          a.cmdSelectImageFile,
+		OpenURL:                  a.cmdOpenURL,
+		SelectSavePath:           a.cmdSelectSavePath,
+		RevealPath:               a.cmdRevealPath,
+		PingServer:               a.cmdPingServer,
+		AddServer:                a.cmdAddServer,
+		UpdateServer:             a.cmdUpdateServer,
+		DeleteServer:             a.cmdDeleteServer,
+		CopyServerAddr:           a.cmdCopyServerAddr,
+		StartTunnel:              a.cmdStartTunnel,
+		StopTunnel:               a.cmdStopTunnel,
+		TunnelStatus:             a.cmdTunnelStatus,
+		SaveTunnelSettings:       a.cmdSaveTunnelSettings,
+		ExportLogs:               a.cmdExportLogs,
+		CheckUpdate:              a.cmdCheckUpdate,
+		ApplyUpdate:              a.cmdApplyUpdate,
+		FetchAnnouncement:        a.cmdFetchAnnouncement,
+		CopyText:                 a.cmdCopyText,
 	}
 }
 
@@ -148,8 +165,8 @@ func (a *App) activeIdentity(ctx context.Context) (auth.Identity, error) {
 		}
 	}
 	name := "Player"
-	if u, err := user.Current(); err == nil && strings.TrimSpace(u.Username) != "" {
-		name = u.Username
+	if u, err := user.Current(); err == nil && auth.ValidOfflineUsername(u.Username) {
+		name = strings.TrimSpace(u.Username)
 	}
 	return auth.NewOfflineProvider().Login(ctx, auth.LoginRequest{Username: name})
 }
@@ -196,21 +213,43 @@ func (a *App) loadManifest(ctx context.Context, versionID string) (version.Manif
 }
 
 // cmdLaunch 准备并启动一个实例的游戏进程，启动成功后立即返回，进度经事件回传。
-func (a *App) cmdLaunch(ctx context.Context, name string) error {
+// 用户在准备阶段主动取消（取消启动）时静默结束，不作为失败返回。
+func (a *App) cmdLaunch(ctx context.Context, name string) (retErr error) {
 	if strings.TrimSpace(name) == "" {
 		return fmt.Errorf("app: 启动实例名不能为空")
 	}
 	if a.baseCtx == nil {
 		return fmt.Errorf("app: 尚未启动")
 	}
-	inst, err := a.instances.Get(ctx, name)
+	sessionCtx, cancel, finish, err := a.beginLaunchPreparation(name)
 	if err != nil {
 		return err
 	}
-	manifest, err := a.loadManifest(ctx, inst.VersionID)
+	startedOK := false
+	defer func() {
+		finish()
+		canceled := sessionCtx.Err() != nil
+		if !startedOK {
+			cancel()
+		}
+		if retErr != nil && canceled {
+			retErr = nil
+		}
+	}()
+	a.publishLaunchStage(name, "resolve")
+	inst, err := a.instances.Get(sessionCtx, name)
 	if err != nil {
 		return err
 	}
+	manifest, err := a.loadManifest(sessionCtx, inst.Name)
+	if err != nil {
+		return err
+	}
+	a.publishLaunchStage(name, "preflight")
+	if err := a.ensureLaunchFiles(sessionCtx, manifest, inst.Name); err != nil {
+		return err
+	}
+	a.publishLaunchStage(name, "java")
 	cfg := a.configSnapshot()
 	adv := a.effectiveLaunchAdvanced(cfg, inst)
 	javaCfg := cfg
@@ -221,18 +260,18 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 	if !ok {
 		req = java.Requirement{Major: 8}
 	}
-	rt, err := java.Pick(ctx, javaCfg, req)
+	rt, err := java.Pick(sessionCtx, javaCfg, req, java.Options{ManagedDir: a.JavaDir})
 	if err != nil {
 		return fmt.Errorf("app: 启动需要可用的 Java: %w", err)
 	}
 
 	env := install.CurrentEnvironment()
-	jarPath := filepath.Join(a.Root, "versions", inst.VersionID, inst.VersionID+".jar")
+	jarPath := a.instanceClientJar(inst.Name)
 	classpath, err := version.Classpath(manifest, env, a.Root, version.NativeOverrides{}, jarPath)
 	if err != nil {
 		return fmt.Errorf("app: 生成 classpath 失败: %w", err)
 	}
-	identity, err := a.activeIdentity(ctx)
+	identity, err := a.activeIdentity(sessionCtx)
 	if err != nil {
 		return fmt.Errorf("app: 读取启动身份失败: %w", err)
 	}
@@ -240,7 +279,7 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("app: 读取实例目录失败: %w", err)
 	}
-	layout := instance.LayoutFor(dir, inst)
+	layout := instance.LayoutFor(a.Root, dir, inst.Isolated)
 	memInfo, err := a.Platform.Memory(ctx)
 	if err != nil {
 		memInfo = platform.MemoryInfo{}
@@ -282,9 +321,10 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 	})
 	opts := launch.Options{
 		JavaPath:         rt.Path,
+		Log:              a.Log,
 		Manifest:         manifest,
 		Classpath:        strings.Join(classpath, string(os.PathListSeparator)),
-		NativesDirectory: filepath.Join(a.Root, "versions", inst.VersionID, "natives"),
+		NativesDirectory: filepath.Join(a.Root, "versions", inst.Name, "natives"),
 		Vars:             vars,
 		MemoryMB:         memoryResolution.MemoryMB,
 		MemoryInitialMB:  adv.MemoryInitialMB,
@@ -305,6 +345,10 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 		LogDir:           a.LogsDir,
 		SessionID:        name,
 	}
+	a.publishLaunchStage(name, "prelaunch")
+	if err := a.runPreLaunchCommand(sessionCtx, adv.PreLaunchCommand, adv.PreLaunchWait); err != nil {
+		return err
+	}
 	session := launch.NewSession(opts, a.Bus)
 	a.mu.Lock()
 	if existing := a.sessions[name]; existing != nil {
@@ -317,11 +361,6 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 	a.sessions[name] = session
 	a.mu.Unlock()
 
-	sessionCtx, cancel := context.WithCancel(a.baseCtx)
-	if err := a.runPreLaunchCommand(sessionCtx, adv.PreLaunchCommand, adv.PreLaunchWait); err != nil {
-		cancel()
-		return err
-	}
 	if err := session.Start(sessionCtx); err != nil {
 		a.mu.Lock()
 		delete(a.sessions, name)
@@ -335,6 +374,7 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 			go a.applyWindowTitle(sessionCtx, pid, title)
 		}
 	}
+	startedOK = true
 	a.sessionWG.Add(1)
 	go func() {
 		defer a.sessionWG.Done()
@@ -346,6 +386,22 @@ func (a *App) cmdLaunch(ctx context.Context, name string) error {
 		a.mu.Unlock()
 		cancel()
 	}()
+	return nil
+}
+
+// guardInstanceNotRunning 拒绝在运行中会话上执行会改动实例目录的操作。
+func (a *App) guardInstanceNotRunning(name string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.preparing[name] != nil {
+		return fmt.Errorf("app: %w", launch.ErrSessionRunning)
+	}
+	if session := a.sessions[name]; session != nil {
+		st := session.State()
+		if st == launch.StateStarting || st == launch.StateRunning {
+			return fmt.Errorf("app: %w", launch.ErrSessionRunning)
+		}
+	}
 	return nil
 }
 
@@ -368,11 +424,17 @@ func (a *App) cmdInstallVersion(ctx context.Context, req ui.InstallRequest) erro
 
 // installVersionTask 校验组合与附加项、预占实例并执行安装；任一步失败都删除本次创建的实例目录。
 func (a *App) installVersionTask(ctx context.Context, task int64, name string, req ui.InstallRequest) error {
-	sel, addonFiles, err := a.resolveInstallSelection(ctx, req)
+	defer a.markInstancesDirty()
+	_, rollback, err := a.instances.Reserve(ctx, name)
 	if err != nil {
 		return err
 	}
-	spec := versionInstallSpec{VersionID: strings.TrimSpace(req.VersionID)}
+	sel, addonFiles, err := a.resolveInstallSelection(ctx, req)
+	if err != nil {
+		_ = rollback()
+		return err
+	}
+	spec := install.VersionSpec{VersionID: strings.TrimSpace(req.VersionID), TargetID: name}
 	if sel.MainLoader != "" && sel.MainLoader != loader.Vanilla {
 		spec.Main, spec.MainVersion = sel.MainLoader, sel.LoaderVersion
 	}
@@ -382,27 +444,22 @@ func (a *App) installVersionTask(ctx context.Context, task int64, name string, r
 	if sel.LiteLoader != "" {
 		spec.UseLiteLoader, spec.LiteLoaderVersion = true, sel.LiteLoader
 	}
-	inst, err := a.instances.CreateAt(ctx, instance.Instance{
-		Name: name, VersionID: strings.TrimSpace(req.VersionID), Isolated: req.Isolated,
-	}, strings.TrimSpace(req.InstanceLocation))
-	if err != nil {
-		return err
+	inst := instance.Instance{
+		Name: name, VersionID: name, Isolated: req.Isolated,
 	}
 	fail := func(orig error) error {
-		cleanupCtx := context.WithoutCancel(ctx)
-		if delErr := a.instances.Delete(cleanupCtx, inst.Name); delErr != nil {
+		if delErr := rollback(); delErr != nil && !errors.Is(delErr, instance.ErrNotFound) {
 			orig = errors.Join(orig, fmt.Errorf("app: 清理安装实例目录失败: %w", delErr))
 		}
-		a.refreshInstances(cleanupCtx)
 		return orig
 	}
-	finalID, err := a.installer.InstallSelected(ctx, spec, func(p install.Progress) {
+	installedID, err := a.installer.InstallSelected(ctx, spec, func(p install.Progress) {
 		a.tasks.Update(task, "", int64(p.Done), int64(p.Total), 0)
 	})
 	if err != nil {
 		return fail(err)
 	}
-	inst.VersionID = finalID
+	inst.VersionID = installedID
 	if err := a.instances.Save(context.WithoutCancel(ctx), inst); err != nil {
 		return fail(fmt.Errorf("app: 保存实例版本失败: %w", err))
 	}
@@ -413,15 +470,12 @@ func (a *App) installVersionTask(ctx context.Context, task int64, name string, r
 	if err := a.installAddons(ctx, task, instanceDir, inst, addonFiles); err != nil {
 		return fail(err)
 	}
-	a.refreshInstances(context.WithoutCancel(ctx))
-	if a.UI != nil && a.configSnapshot().Manage.AutoSelectInstance {
-		a.UI.SelectedInstance = inst.Name
-	}
 	return nil
 }
 
-// cmdImportModpack 导入本地整合包为隔离实例。
+// cmdImportModpack 导入本地整合包：版本与游戏文件都直接落到 versions/<实例名>。
 func (a *App) cmdImportModpack(ctx context.Context, path string) (err error) {
+	defer a.markInstancesDirty()
 	task, taskCtx := a.beginTask(ctx, "导入 "+filepath.Base(path), "modpack", func(rctx context.Context) error {
 		return a.cmdImportModpack(rctx, path)
 	})
@@ -442,76 +496,101 @@ func (a *App) cmdImportModpack(ctx context.Context, path string) (err error) {
 	if name == "" {
 		name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	}
-	versionID := strings.TrimSpace(manifest.MCVersion)
-	if versionID == "" {
+	if err := instance.ValidateName(name); err != nil {
+		return err
+	}
+	if strings.TrimSpace(manifest.MCVersion) == "" {
 		return fmt.Errorf("app: 整合包缺少 Minecraft 版本信息: %w", modpack.ErrInvalidPack)
 	}
-	kind := loader.Kind(strings.TrimSpace(manifest.LoaderID))
-	if kind != "" && kind != loader.Vanilla {
-		spec := loader.Spec{Kind: kind, GameVersion: versionID, LoaderVersion: manifest.LoaderVersion}
-		if err := spec.Validate(); err != nil {
-			return fmt.Errorf("app: %w", err)
-		}
-		if a.loaders == nil {
-			return fmt.Errorf("app: 尚未启动")
-		}
-		profile, resolveErr := a.loaders.Resolve(taskCtx, spec, loader.ResolveOptions{
-			GameDir: a.Root, JavaPath: a.configSnapshot().JavaPath, CacheDir: filepath.Join(a.CacheDir, "loaders"),
-		})
-		if resolveErr != nil {
-			return fmt.Errorf("app: 解析整合包加载器失败: %w", resolveErr)
-		}
-		versionID = profile.VersionID
-	}
-	inst, err := a.instances.Create(taskCtx, instance.Instance{Name: name, VersionID: versionID, Isolated: true})
+	instDir, rollback, err := a.instances.Reserve(taskCtx, name)
 	if err != nil {
 		return err
 	}
-	instDir, err := a.instances.Dir(inst.Name)
-	if err != nil {
-		return err
-	}
-	var mu sync.Mutex
 	err = modpack.Install(taskCtx, archive, manifest, modpack.Options{
 		InstanceDir: instDir,
 		Env:         "client",
-		Installer:   a.installer,
+		Installer:   modpackInstanceInstaller{in: a.installer, targetID: name},
 		Resolver:    compFileResolver{client: a.comp},
 		Downloader:  a.downloader,
 		OnProgress: func(p modpack.Progress) {
-			mu.Lock()
-			defer mu.Unlock()
 			a.tasks.Update(task, p.Step, int64(p.Done), int64(p.Total), 0)
 			a.Bus.Publish(event.TopicInstallProgress, event.InstallProgress{
-				VersionID: versionID, Step: p.Step, Done: p.Done, Total: p.Total,
+				VersionID: manifest.MCVersion, Step: p.Step, Done: p.Done, Total: p.Total,
 			})
 		},
 	})
 	if err != nil {
-		if delErr := a.instances.Delete(context.WithoutCancel(ctx), inst.Name); delErr != nil {
-			a.Log.Warn("回滚整合包实例失败", "instance", inst.Name, "err", delErr)
-		}
+		_ = rollback()
 		return fmt.Errorf("app: 导入整合包失败: %w", err)
 	}
-	a.refreshInstances(context.WithoutCancel(ctx))
-	if a.UI != nil && a.configSnapshot().Manage.AutoSelectInstance {
-		a.UI.SelectedInstance = inst.Name
-	}
-	return nil
-}
-
-// cmdCreateInstance 新建一个实例并刷新快照。
-func (a *App) cmdCreateInstance(ctx context.Context, name, versionID string) error {
-	return a.cmdCreateInstanceAt(ctx, name, versionID, "")
-}
-
-// cmdCreateInstanceAt 在指定实例文件夹（空为默认根）创建实例并刷新快照。
-func (a *App) cmdCreateInstanceAt(ctx context.Context, name, versionID, location string) error {
-	if _, err := a.instances.CreateAt(ctx, instance.Instance{Name: strings.TrimSpace(name), VersionID: strings.TrimSpace(versionID), Isolated: true}, strings.TrimSpace(location)); err != nil {
+	if err := a.instances.Save(context.WithoutCancel(ctx), instance.Instance{
+		Name: name, VersionID: name, Isolated: true,
+	}); err != nil {
+		_ = rollback()
 		return err
 	}
-	a.refreshInstances(ctx)
 	return nil
+}
+
+// modpackInstanceInstaller 把整合包的游戏与加载器安装直接定位到实例版本目录。
+type modpackInstanceInstaller struct {
+	in       *install.VersionInstaller
+	targetID string
+}
+
+func (m modpackInstanceInstaller) InstallVersion(ctx context.Context, versionID, loaderID, loaderVersion string, onProgress func(install.Progress)) error {
+	spec := install.VersionSpec{VersionID: versionID, TargetID: m.targetID}
+	switch kind := loader.Kind(strings.TrimSpace(loaderID)); kind {
+	case "", loader.Vanilla:
+	case loader.OptiFine:
+		spec.UseOptiFine, spec.OptiFineVersion = true, loaderVersion
+	case loader.LiteLoader:
+		spec.UseLiteLoader, spec.LiteLoaderVersion = true, loaderVersion
+	default:
+		spec.Main, spec.MainVersion = kind, loaderVersion
+	}
+	_, err := m.in.InstallSelected(ctx, spec, onProgress)
+	return err
+}
+
+func (a *App) cmdCreateInstance(ctx context.Context, name, versionID string) error {
+	if _, err := a.instances.Create(ctx, instance.Instance{
+		Name: strings.TrimSpace(name), VersionID: strings.TrimSpace(versionID), Isolated: true,
+	}); err != nil {
+		return err
+	}
+	a.markInstancesDirty()
+	return nil
+}
+
+// instanceClientJar 返回实例客户端 jar；实例目录无 jar 时沿 inheritsFrom 查找本地父版本 jar。
+func (a *App) instanceClientJar(id string) string {
+	current := id
+	seen := map[string]bool{}
+	for current != "" && !seen[current] {
+		seen[current] = true
+		dir := filepath.Join(a.Root, "versions", current)
+		jar := filepath.Join(dir, current+".jar")
+		if info, err := os.Stat(jar); err == nil && !info.IsDir() {
+			return jar
+		}
+		data, err := os.ReadFile(filepath.Join(dir, current+".json"))
+		if err != nil {
+			break
+		}
+		var head version.Manifest
+		if err := json.Unmarshal(data, &head); err != nil {
+			break
+		}
+		current = head.InheritsFrom
+	}
+	if gv := a.localGameVersion(id); gv != "" && gv != id {
+		gvJar := filepath.Join(a.Root, "versions", gv, gv+".jar")
+		if info, err := os.Stat(gvJar); err == nil && !info.IsDir() {
+			return gvJar
+		}
+	}
+	return filepath.Join(a.Root, "versions", id, id+".jar")
 }
 
 // cmdSaveSettings 把设置页快照合并回配置并交给 SetConfig 持久化。
@@ -537,8 +616,6 @@ func (a *App) cmdSaveSettings(ctx context.Context, s ui.SettingsView) error {
 		a.pendingUpdate = updater.Info{}
 		a.mu.Unlock()
 	}
-	cfg.MicrosoftClientID = s.MicrosoftClientID
-	cfg.MicrosoftRedirectURI = s.MicrosoftRedirectURI
 	cfg.JavaPath = s.JavaPath
 	cfg.PreferMojang = s.PreferMojang
 	cfg.MaxConcurrentDownloads = s.MaxConcurrentDownloads
@@ -570,7 +647,13 @@ func (a *App) cmdSaveSettings(ctx context.Context, s ui.SettingsView) error {
 		}
 		cfg.Theme = spec
 	}
-	return a.SetConfig(ctx, cfg)
+	if err := a.SetConfig(ctx, cfg); err != nil {
+		return err
+	}
+	if a.UI != nil && a.UI.Theme != nil {
+		a.UI.Theme.SetFontFamily(cfg.UI.FontFamily)
+	}
+	return nil
 }
 
 // cmdSelectFile 弹出系统文件选择框；用户取消时返回空路径与 nil。
@@ -694,7 +777,7 @@ func (a *App) cmdPingServer(ctx context.Context, id int64, addr string) (ui.Serv
 	}
 	st, err := link.Ping(ctx, addr, 5*time.Second)
 	if err != nil {
-		return ui.ServerView{ID: id, Addr: addr, Err: err.Error()}, nil
+		return ui.ServerView{ID: id, Addr: addr, Err: err.Error()}, nil //nolint:nilerr // Ping 失败通过 ServerView.Err 展示
 	}
 	return ui.ServerView{
 		ID:        id,
@@ -733,7 +816,7 @@ func (a *App) cmdStartTunnel(ctx context.Context, network string) error {
 	}
 	key, err := store.GetSecret(ctx, a.SecretsDir, a.Platform, "easytier_key")
 	if err != nil || len(key) == 0 {
-		return fmt.Errorf("app: 未配置 EasyTier 网络密钥（secrets/easytier_key）: %w", link.ErrUnsupported)
+		return fmt.Errorf("app: 尚未配置 EasyTier 网络密钥，请在本页「组网设置」填写: %w", link.ErrUnsupported)
 	}
 	binaryPath := ""
 	if binary, err := store.GetSecret(ctx, a.SecretsDir, a.Platform, "easytier_binary"); err == nil {
@@ -742,7 +825,7 @@ func (a *App) cmdStartTunnel(ctx context.Context, network string) error {
 	if binaryPath == "" {
 		path, lookErr := exec.LookPath("easytier-core")
 		if lookErr != nil {
-			return fmt.Errorf("app: 未找到 EasyTier 可执行文件: %w", link.ErrBinaryNotFound)
+			return fmt.Errorf("app: 未找到 easytier-core，请在本页「组网设置」填写路径，或将其加入 PATH: %w", link.ErrBinaryNotFound)
 		}
 		binaryPath = path
 	}
@@ -757,7 +840,7 @@ func (a *App) cmdStopTunnel(ctx context.Context) error {
 	return a.tunnel.Stop(ctx)
 }
 
-// cmdTunnelStatus 返回当前隧道运行状态与网络名。
+// cmdTunnelStatus 返回当前隧道运行状态、网络名与已保存的组网配置。
 func (a *App) cmdTunnelStatus(ctx context.Context) (ui.TunnelView, error) {
 	if a.tunnel == nil {
 		return ui.TunnelView{}, fmt.Errorf("app: 尚未启动")
@@ -766,17 +849,40 @@ func (a *App) cmdTunnelStatus(ctx context.Context) (ui.TunnelView, error) {
 	if err != nil {
 		return ui.TunnelView{}, err
 	}
-	return ui.TunnelView{Running: st.Running, Network: st.Network}, nil
+	view := ui.TunnelView{Running: st.Running, Network: st.Network}
+	if key, err := store.GetSecret(ctx, a.SecretsDir, a.Platform, "easytier_key"); err == nil && len(key) > 0 {
+		view.KeySet = true
+	}
+	if binary, err := store.GetSecret(ctx, a.SecretsDir, a.Platform, "easytier_binary"); err == nil {
+		view.Binary = strings.TrimSpace(string(binary))
+	}
+	return view, nil
 }
 
-// cmdJoinRoom 委托 RoomClient；未接入外部房间服务时返回明确的 ErrUnsupported 错误。
-func (a *App) cmdJoinRoom(ctx context.Context, code string) error {
-	if strings.TrimSpace(code) == "" {
-		return fmt.Errorf("app: 房间号不能为空")
+// cmdSaveTunnelSettings 保存 EasyTier 组网设置：网络密钥与 easytier-core 路径（空值保持原值）。
+func (a *App) cmdSaveTunnelSettings(ctx context.Context, key, binary string) error {
+	if a.Platform == nil {
+		return fmt.Errorf("app: 尚未启动")
 	}
-	_, err := (link.UnsupportedRoomClient{}).Join(ctx, strings.TrimSpace(code))
-	if err != nil {
-		return fmt.Errorf("app: 无法加入房间 %s: %w（请改用局域网直连或 EasyTier 组网）", code, err)
+	if key = strings.TrimSpace(key); key != "" {
+		if err := store.PutSecret(ctx, a.SecretsDir, a.Platform, "easytier_key", []byte(key)); err != nil {
+			return fmt.Errorf("app: 保存 EasyTier 网络密钥失败: %w", err)
+		}
+	}
+	if binary = strings.TrimSpace(binary); binary != "" {
+		if err := store.PutSecret(ctx, a.SecretsDir, a.Platform, "easytier_binary", []byte(binary)); err != nil {
+			return fmt.Errorf("app: 保存 easytier-core 路径失败: %w", err)
+		}
+	}
+	return nil
+}
+
+// cmdCleanProcesses 清理残留的游戏进程。
+func (a *App) cmdCleanProcesses(ctx context.Context) error {
+	for _, name := range []string{"java", "javaw"} {
+		if err := a.Platform.Cleanup(ctx, name); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -797,42 +903,6 @@ func (a *App) cmdExportLogs(ctx context.Context, path string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(a.LogsDir)
-	if err != nil {
-		return fmt.Errorf("app: 读取日志目录失败: %w", err)
-	}
-	out, err := os.Create(path)
-	if err != nil {
-		return fmt.Errorf("app: 创建日志导出文件失败: %w", err)
-	}
-	w := bufio.NewWriter(out)
-	for _, entry := range entries {
-		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(a.LogsDir, entry.Name()))
-		if err != nil {
-			_ = out.Close()
-			return fmt.Errorf("app: 读取日志 %s 失败: %w", entry.Name(), err)
-		}
-		fmt.Fprintf(w, "===== %s =====\n%s\n", entry.Name(), data)
-	}
-	if err := w.Flush(); err != nil {
-		_ = out.Close()
-		return fmt.Errorf("app: 写入日志导出文件失败: %w", err)
-	}
-	if err := out.Close(); err != nil {
-		return fmt.Errorf("app: 关闭日志导出文件失败: %w", err)
-	}
-	return nil
-}
-
-// cmdCleanProcesses 清理残留的游戏进程。
-func (a *App) cmdCleanProcesses(ctx context.Context) error {
-	for _, name := range []string{"java", "javaw"} {
-		if err := a.Platform.Cleanup(ctx, name); err != nil {
-			return err
-		}
-	}
-	return nil
+	home, _ := os.UserHomeDir()
+	return log.ExportDir(a.LogsDir, path, home, a.proxyPassword())
 }

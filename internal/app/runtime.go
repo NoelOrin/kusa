@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/NoelOrin/kusa/internal/app/update"
 	"github.com/NoelOrin/kusa/internal/event"
+	"github.com/NoelOrin/kusa/internal/log"
 	"github.com/NoelOrin/kusa/internal/mc/auth"
 	"github.com/NoelOrin/kusa/internal/mc/comp"
 	"github.com/NoelOrin/kusa/internal/mc/install"
@@ -30,6 +30,7 @@ import (
 	"github.com/NoelOrin/kusa/internal/platform"
 	"github.com/NoelOrin/kusa/internal/store"
 	"github.com/NoelOrin/kusa/internal/ui"
+	"github.com/NoelOrin/kusa/internal/update"
 )
 
 // ErrAlreadyRunning 表示已有另一个 kusa 实例持有单实例锁。
@@ -92,6 +93,7 @@ func (a *App) wire(ctx context.Context) error {
 	a.netClient = client
 	d := net.New(cfg.MaxConcurrentDownloads)
 	d.Client = client
+	d.Log = a.Log
 	d.PreferMojang = cfg.PreferMojang
 	maxConns := cfg.MaxConnections
 	if maxConns <= 0 {
@@ -116,10 +118,12 @@ func (a *App) wire(ctx context.Context) error {
 	loaders := loader.NewRegistry(fetcher, cfg)
 	loaders.CacheDir = filepath.Join(a.CacheDir, "loaders")
 	a.loaders = loaders
-	a.instances = instance.NewManager(a.InstancesDir, a.Root)
-	a.installer = &versionInstaller{
-		root: a.Root, cacheDir: a.CacheDir, catalog: catalog, loaders: loaders,
-		downloader: d, bus: a.Bus, getConfig: a.configSnapshot,
+	a.instances = instance.NewManager(a.Root)
+	a.migrateLegacyInstanceMeta(ctx)
+	a.installer = &install.VersionInstaller{
+		Root: a.Root, CacheDir: a.CacheDir, JavaDir: a.JavaDir, Catalog: catalog, Loaders: loaders,
+		Downloader: d, Bus: a.Bus, GetConfig: a.configSnapshot,
+		Log: a.Log,
 	}
 
 	apiClient := comp.NewAPIClient(0)
@@ -127,7 +131,7 @@ func (a *App) wire(ctx context.Context) error {
 	a.compAPI = apiClient
 	compClient, err := comp.New(comp.Options{
 		Config:     cfg,
-		Keys:       comp.NewSecretKeyProvider(a.SecretsDir, a.Platform),
+		Keys:       comp.BuiltinKeyProvider{},
 		Store:      comp.NewCacheStore(filepath.Join(a.CacheDir, "comp")),
 		Downloader: d,
 		API:        apiClient,
@@ -138,7 +142,7 @@ func (a *App) wire(ctx context.Context) error {
 	a.comp = compClient
 
 	authMeta := &accountStore{store: st}
-	msProvider := auth.NewMicrosoftProvider(cfg, a.Platform)
+	msProvider := auth.NewMicrosoftProvider(a.Platform)
 	msProvider.Client = client
 	yggProvider := auth.NewYggdrasilProvider(auth.DefaultYggdrasilServer)
 	yggProvider.Client = client
@@ -156,12 +160,21 @@ func (a *App) wire(ctx context.Context) error {
 	}
 
 	a.checker = update.NewChecker(a.Bus, d, a.CacheDir, cfg.UpdateFeedURL)
+	a.checker.Log = a.Log
 	a.checker.DevSource = cfg.UpdateDevFeedURL
 	a.checker.Channel = cfg.EffectiveUpdateChannel()
 	a.checker.PublicKey = cfg.UpdatePublicKey
 	a.checker.CurrentVersion = a.Version
 	a.checker.Launch = func(ctx context.Context, path string) error {
-		return a.Platform.DetachProcess(ctx, platform.ProcessSpec{Path: path})
+		executable, err := os.Executable()
+		if err != nil {
+			return fmt.Errorf("app: 定位当前可执行文件失败: %w", err)
+		}
+		spec, err := updateInstallSpec(a.Platform.Name(), executable, os.Getpid(), path)
+		if err != nil {
+			return err
+		}
+		return a.Platform.DetachProcess(ctx, spec)
 	}
 
 	a.baseCtx, a.cancel = context.WithCancel(context.Background())
@@ -171,19 +184,19 @@ func (a *App) wire(ctx context.Context) error {
 	a.UI.Commands = a.Commands
 	a.UI.Settings.ProxyHasPassword = a.proxyPassword() != ""
 	a.subscribeEvents()
-	a.refreshInstances(ctx)
+	_ = a.refreshInstances(ctx)
 	a.refreshServers(ctx)
 	a.loadCrashes()
 	a.recoverPendingInstalls()
 
-	if a.checker.Source != "" || a.checker.DevSource != "" {
+	if a.checker.ShouldAutoCheck() {
 		a.updateWG.Add(1)
 		go func() {
 			defer a.updateWG.Done()
 			checkCtx, cancel := context.WithTimeout(a.baseCtx, 15*time.Second)
 			defer cancel()
 			if _, err := a.checkUpdate(checkCtx, ""); err != nil && !errors.Is(err, update.ErrNotConfigured) {
-				a.Log.Warn("更新检查失败", "err", err)
+				a.Log.Warn("更新检查失败", log.KeyErr, err)
 			}
 		}()
 	}
@@ -238,17 +251,21 @@ func (a *App) subscribeEvents() {
 				errText = fmt.Sprintf("exit code %d", evt.ExitCode)
 			}
 		}
-		if analysisEnabled && (evt.ExitCode != 0 || evt.State == launch.StateCrashed) {
-			a.writeCrash(evt.SessionID, errText, evt.LogPath, at, evt.Cause, evt.Evidence)
+		cancelled := evt.State == launch.StateCancelled
+		if !cancelled && analysisEnabled && (evt.ExitCode != 0 || evt.State == launch.StateCrashed) {
+			a.writeCrash(evt.SessionID, errText, evt.LogPath, evt.CrashReportPath, at, evt.Cause, evt.Evidence)
 		}
+		a.syncLogRetention(a.configSnapshot().Log)
 		a.Bus.Publish(event.TopicLaunchExit, event.LaunchExit{
-			Instance: evt.SessionID,
-			Code:     evt.ExitCode,
-			Err:      errText,
-			At:       at,
-			Cause:    string(cause),
-			Evidence: evidence,
-			LogPath:  evt.LogPath,
+			Instance:        evt.SessionID,
+			Code:            evt.ExitCode,
+			Err:             errText,
+			At:              at,
+			Cause:           string(cause),
+			Evidence:        evidence,
+			LogPath:         evt.LogPath,
+			CrashReportPath: evt.CrashReportPath,
+			Cancelled:       cancelled,
 		})
 	})
 	a.unsubs = append(a.unsubs, out, exit)
@@ -265,38 +282,40 @@ func (a *App) persistRefreshedIdentity(id *auth.Identity) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := a.auth.Secrets.Save(ctx, id.Account.ID, id.Token); err != nil {
-		a.Log.Warn("回写刷新后的令牌失败", "account", id.Account.ID, "err", err)
+		a.Log.Warn("回写刷新后的令牌失败", "account", id.Account.ID, log.KeyErr, err)
 		return
 	}
 	if err := a.auth.Meta.UpsertAccount(ctx, id.Account); err != nil {
-		a.Log.Warn("更新账号元数据失败", "account", id.Account.ID, "err", err)
+		a.Log.Warn("更新账号元数据失败", "account", id.Account.ID, log.KeyErr, err)
 	}
 }
 
 // crashRecord 是 logs/crash-*.json 的磁盘格式，字段与 ui.CrashView 对应。
 type crashRecord struct {
-	At       int64    `json:"at"`
-	Instance string   `json:"instance"`
-	Reason   string   `json:"reason"`
-	Cause    string   `json:"cause,omitempty"`
-	Evidence []string `json:"evidence,omitempty"`
-	LogPath  string   `json:"logPath,omitempty"`
+	At              int64    `json:"at"`
+	Instance        string   `json:"instance"`
+	Reason          string   `json:"reason"`
+	Cause           string   `json:"cause,omitempty"`
+	Evidence        []string `json:"evidence,omitempty"`
+	LogPath         string   `json:"logPath,omitempty"`
+	CrashReportPath string   `json:"crashReportPath,omitempty"`
 }
 
 // writeCrash 把崩溃摘要落盘到 logs/crash-*.json，供下次启动的崩溃页读取。
-func (a *App) writeCrash(instanceName, reason, logPath string, at int64, cause analysis.Cause, evidence []string) {
+func (a *App) writeCrash(instanceName, reason, logPath, crashReportPath string, at int64, cause analysis.Cause, evidence []string) {
 	rec := crashRecord{
 		At: at, Instance: instanceName, Reason: reason, Cause: string(cause),
 		Evidence: append([]string(nil), evidence...), LogPath: logPath,
+		CrashReportPath: crashReportPath,
 	}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
-		a.Log.Warn("编码崩溃摘要失败", "err", err)
+		a.Log.Warn("编码崩溃摘要失败", log.KeyErr, err)
 		return
 	}
 	path := filepath.Join(a.LogsDir, fmt.Sprintf("crash-%d.json", time.Now().UnixNano()))
 	if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
-		a.Log.Warn("写入崩溃摘要失败", "path", path, "err", err)
+		a.Log.Warn("写入崩溃摘要失败", "path", path, log.KeyErr, err)
 	}
 }
 
@@ -322,6 +341,7 @@ func (a *App) loadCrashes() {
 		crashes = append(crashes, ui.CrashView{
 			At: rec.At, Instance: rec.Instance, Reason: rec.Reason, Cause: rec.Cause,
 			Evidence: append([]string(nil), rec.Evidence...), LogPath: rec.LogPath,
+			CrashReportPath: rec.CrashReportPath,
 		})
 	}
 	for i := range crashes {
@@ -359,45 +379,50 @@ func (a *App) recoverPendingInstalls() {
 			a.Log.Warn("发现未完成的安装检查点", "path", path)
 		}
 	}
-	if roots, err := a.instances.Roots(); err == nil {
-		for _, root := range roots {
-			if dirs, globErr := filepath.Glob(filepath.Join(root, "*", install.BackupFolderName)); globErr == nil {
-				for _, dir := range dirs {
-					a.Log.Warn("发现未清理的安装备份", "path", dir)
-				}
-			}
+	if dirs, globErr := filepath.Glob(filepath.Join(a.instances.VersionsRoot(), "*", install.BackupFolderName)); globErr == nil {
+		for _, dir := range dirs {
+			a.Log.Warn("发现未清理的安装备份", "path", dir)
 		}
 	}
 }
 
-// refreshInstances 用实例目录与分类元数据重建 UI 的实例只读快照。
-func (a *App) refreshInstances(ctx context.Context) {
+// refreshInstances 用实例目录与分类注册表重建 UI 的实例只读快照；仅由 UI 线程调用。
+func (a *App) refreshInstances(ctx context.Context) error {
 	if a.UI == nil {
-		return
+		return nil
 	}
+	a.mu.Lock()
+	a.instancesDirty = false
+	a.mu.Unlock()
 	a.refreshSystemMemory(ctx)
 	insts, err := a.instances.List(ctx)
 	if err != nil {
-		a.Log.Warn("读取实例列表失败", "err", err)
+		a.Log.Warn("读取实例列表失败", log.KeyErr, err)
+	}
+	problems := []string(nil)
+	if err != nil {
+		problems = strings.Split(err.Error(), "\n")
 	}
 	views := make([]ui.InstanceView, 0, len(insts))
+	catNames := []string{}
+	if a.Store != nil {
+		if cats, err := a.Store.Categories(ctx); err == nil {
+			for _, c := range cats {
+				catNames = append(catNames, c.Name)
+			}
+		}
+	}
 	dirs := make(map[string]string, len(insts))
 	for _, inst := range insts {
 		dir, dirErr := a.instances.Dir(inst.Name)
 		if dirErr != nil {
-			a.Log.Warn("定位实例目录失败", "instance", inst.Name, "err", dirErr)
+			a.Log.Warn("定位实例目录失败", log.KeyInstance, inst.Name, log.KeyErr, dirErr)
 			continue
 		}
 		dirs[inst.Name] = dir
 	}
 	a.mu.Lock()
 	for _, inst := range insts {
-		group := ""
-		if a.Store != nil {
-			if name, err := a.Store.InstanceCategory(ctx, inst.Name); err == nil {
-				group = name
-			}
-		}
 		running := false
 		if s := a.sessions[inst.Name]; s != nil {
 			st := s.State()
@@ -439,12 +464,25 @@ func (a *App) refreshInstances(ctx context.Context) {
 				preWait = ui.FullscreenOff
 			}
 		}
-		layout := instance.LayoutFor(dir, inst)
+		layout := instance.LayoutFor(a.Root, dir, inst.Isolated)
+		gameVersion := a.localGameVersion(inst.Name)
+		loaderID := a.instanceLoaderID(ctx, inst.Name)
+		modKind := modKindForVersion(gameVersion)
+		switch loaderID {
+		case "optifine":
+			modKind = memory.KindOptiFine
+		case "":
+		default:
+			modKind = memory.KindModded
+		}
 		views = append(views, ui.InstanceView{
 			Name:            inst.Name,
-			VersionID:       inst.VersionID,
-			GameVersion:     a.localGameVersion(inst.VersionID),
-			Group:           group,
+			VersionID:       inst.Name,
+			GameVersion:     gameVersion,
+			LoaderID:        loaderID,
+			Group:           inst.Category,
+			Favorite:        inst.Favorite,
+			Hidden:          inst.Hidden,
 			Running:         running,
 			Dir:             dir,
 			ModsDir:         layout.ModsDir,
@@ -453,7 +491,7 @@ func (a *App) refreshInstances(ctx context.Context) {
 			MemoryMode:      inst.EffectiveMemoryMode(),
 			MemoryMB:        inst.MemoryMB,
 			ModCount:        memory.CountEnabledMods(layout.ModsDir),
-			ModKind:         string(modKindForVersion(inst.VersionID)),
+			ModKind:         string(modKind),
 			JavaPath:        inst.JavaPath,
 			GPUPreference:   string(inst.GPUPreference),
 			ExtraJVM:        strings.Join(inst.ExtraJVM, " "),
@@ -470,9 +508,36 @@ func (a *App) refreshInstances(ctx context.Context) {
 	}
 	a.mu.Unlock()
 	a.UI.Instances = views
-	if a.UI.SelectedInstance == "" && len(views) > 0 {
+	a.UI.InstanceCategories = catNames
+	a.UI.InstanceProblems = problems
+	selectedValid := false
+	for _, v := range views {
+		if v.Name == a.UI.SelectedInstance {
+			selectedValid = true
+			break
+		}
+	}
+	if len(views) == 0 {
+		a.UI.SelectedInstance = ""
+	} else if !selectedValid {
+		// 当前实例被删除或不再存在时自动选中剩余实例。
 		a.UI.SelectedInstance = views[0].Name
 	}
+	return err
+}
+
+// markInstancesDirty 标记实例快照过期，由 UI 帧调用 RefreshInstances 重建。
+func (a *App) markInstancesDirty() {
+	a.mu.Lock()
+	a.instancesDirty = true
+	a.mu.Unlock()
+}
+
+// instancesDirtyNow 返回实例快照是否需要刷新。
+func (a *App) instancesDirtyNow() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.instancesDirty
 }
 
 // refreshSystemMemory 用轻量平台查询刷新 UI 预览所需的物理内存数据。
@@ -495,7 +560,7 @@ func (a *App) refreshServers(ctx context.Context) {
 	}
 	servers, err := link.List(ctx, a.servers)
 	if err != nil {
-		a.Log.Warn("读取服务器列表失败", "err", err)
+		a.Log.Warn("读取服务器列表失败", log.KeyErr, err)
 		return
 	}
 	views := make([]ui.ServerView, 0, len(servers))

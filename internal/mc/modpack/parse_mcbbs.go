@@ -33,7 +33,7 @@ func parseMCBBS(a *packArchive, usePackmeta bool) (Manifest, error) {
 	}
 	var raw mcbbsManifest
 	if err := decodeEntry(entry, &raw); err != nil {
-		return Manifest{}, fmt.Errorf("%w: 解析 %s 失败: %v", ErrInvalidPack, name, err)
+		return Manifest{}, fmt.Errorf("%w: 解析 %s 失败: %w", ErrInvalidPack, name, err)
 	}
 	if len(raw.Addons) == 0 {
 		return Manifest{}, fmt.Errorf("%w: MCBBS 整合包缺少 addons", ErrInvalidPack)

@@ -143,7 +143,7 @@ func TestResolveLibrariesMacOSOsxNative(t *testing.T) {
 	if n.Name != "org.lwjgl:lwjgl:3.3.3:natives-macos-arm64" {
 		t.Fatalf("native Name = %q", n.Name)
 	}
-	if !strings.HasSuffix(n.Path, filepath.Join("lwjgl-3.3.3-natives-macos-arm64.jar")) {
+	if !strings.HasSuffix(n.Path, "lwjgl-3.3.3-natives-macos-arm64.jar") {
 		t.Fatalf("native Path = %q", n.Path)
 	}
 	if len(n.Exclude) != 1 || n.Exclude[0] != "META-INF/" {

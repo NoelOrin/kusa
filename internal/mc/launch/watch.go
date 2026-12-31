@@ -2,7 +2,7 @@ package launch
 
 import "strings"
 
-// 日志监控阶段标识；按 PCL 启动监控的推进顺序排列。
+// 日志监控阶段标识，按进程启动的推进顺序排列。
 const (
 	// StageStarting 是进程已拉起、等待首行日志。
 	StageStarting = "starting"

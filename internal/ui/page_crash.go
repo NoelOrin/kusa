@@ -1,9 +1,6 @@
 package ui
 
 import (
-	"context"
-	"fmt"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -61,11 +58,20 @@ func (s *State) viewCrash(c *ui.Context) {
 				}
 				copyBtn := uiButtonSecondary(c, s.tr(i18n.ActionCopyCrash))
 				if copyBtn.Clicked() {
-					s.copyText(crashReportText(s, crash))
+					s.copyCrash(crashRequestFromView(crash), nil)
+				}
+				if crash.CrashReportPath != "" {
+					reportBtn := uiButtonSecondary(c, s.tr(i18n.CrashOpenReport))
+					if reportBtn.Clicked() {
+						s.reveal(crash.CrashReportPath)
+					}
 				}
 			})
 			if crash.LogPath != "" {
 				s.detailRow(c, i18n.CrashLog, crash.LogPath)
+			}
+			if crash.CrashReportPath != "" {
+				s.detailRow(c, i18n.CrashReportFile, crash.CrashReportPath)
 			}
 		})
 	}
@@ -85,45 +91,7 @@ func crashAdviceKey(cause string) (i18n.Key, bool) {
 	return i18n.CrashAdviceKey(analysis.AdviceFor(analysis.Cause(cause))), true
 }
 
-// exportCrash 选择保存路径并导出崩溃报告（.zip 结尾会同时打包日志摘录）。
+// exportCrash 把完整崩溃日志导出为单个文本文件。
 func (s *State) exportCrash(crash CrashView) {
-	s.invoke(func(ctx context.Context) error {
-		if s.Commands.SelectSavePath == nil {
-			return errActionUnavailable
-		}
-		defaultName := fmt.Sprintf("crash-%s-%d.txt", crash.Instance, crash.At)
-		dest, err := s.Commands.SelectSavePath(ctx, defaultName)
-		if err != nil || dest == "" {
-			return err
-		}
-		s.spawn(func(ctx context.Context) error {
-			if s.Commands.ExportCrashReport == nil {
-				return errActionUnavailable
-			}
-			return s.Commands.ExportCrashReport(ctx, CrashReportRequest{
-				Instance: crash.Instance, Reason: crash.Reason, At: crash.At,
-				Cause: crash.Cause, Evidence: append([]string(nil), crash.Evidence...), LogPath: crash.LogPath,
-			}, dest)
-		}, nil)
-		return nil
-	})
-}
-
-func crashReportText(s *State, crash CrashView) string {
-	lines := []string{
-		s.tr(i18n.CrashInstance) + ": " + crash.Instance,
-		s.tr(i18n.CrashAt) + ": " + s.formatDateTime(time.Unix(crash.At, 0)),
-		s.tr(i18n.CrashReason) + ": " + crash.Reason,
-	}
-	if advice, ok := crashAdviceKey(crash.Cause); ok {
-		lines = append(lines, s.tr(i18n.CrashAdvice)+": "+s.tr(advice))
-	}
-	if crash.LogPath != "" {
-		lines = append(lines, s.tr(i18n.CrashLog)+": "+crash.LogPath)
-	}
-	if len(crash.Evidence) > 0 {
-		lines = append(lines, s.tr(i18n.CrashEvidence)+":")
-		lines = append(lines, crash.Evidence...)
-	}
-	return strings.Join(lines, "\n")
+	s.exportCrashQuick(crashRequestFromView(crash), nil)
 }

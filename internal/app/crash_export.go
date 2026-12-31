@@ -1,28 +1,20 @@
 package app
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/NoelOrin/kusa/internal/log"
+	"github.com/NoelOrin/kusa/internal/platform"
 	"github.com/NoelOrin/kusa/internal/ui"
 )
 
-var crashSecretPattern = regexp.MustCompile(`(?i)(access[_-]?token|authorization|refresh[_-]?token)\s*[:=]?\s*[^\s"']+`)
-
-// scrubCrashText 对导出文本做基本脱敏：替换用户主目录与凭据字段。
-func scrubCrashText(text, home string) string {
-	if home != "" {
-		text = strings.ReplaceAll(text, home, "~")
-	}
-	return crashSecretPattern.ReplaceAllString(text, "$1: ***")
-}
+// crashLogTailLines 是崩溃诊断文本中保留的游戏日志尾部行数。
+const crashLogTailLines = 2000
 
 // readLogTail 读取日志文件末尾最多 maxLines 行；文件不存在或为空时返回空串。
 func readLogTail(path string, maxLines int) string {
@@ -40,7 +32,8 @@ func readLogTail(path string, maxLines int) string {
 	return strings.Join(lines, "\n")
 }
 
-// crashReportContent 生成崩溃报告正文（不含日志摘录）。
+// crashReportContent 生成完整崩溃诊断文本：摘要 + 游戏崩溃报告 + 游戏日志尾部。
+// 复制与导出共用这一份内容，且统一脱敏用户主目录与凭据字段。
 func (a *App) crashReportContent(req ui.CrashReportRequest, home string) string {
 	var b strings.Builder
 	b.WriteString("kusa 崩溃报告\n")
@@ -58,62 +51,92 @@ func (a *App) crashReportContent(req ui.CrashReportRequest, home string) string 
 	if req.LogPath != "" {
 		fmt.Fprintf(&b, "\n日志文件: %s\n", req.LogPath)
 	}
-	return scrubCrashText(b.String(), home)
+	if req.CrashReportPath != "" {
+		fmt.Fprintf(&b, "崩溃报告文件: %s\n", req.CrashReportPath)
+		if data, err := os.ReadFile(req.CrashReportPath); err == nil && len(data) > 0 {
+			b.WriteString("\n===== 游戏崩溃报告 =====\n")
+			b.Write(data)
+			if !strings.HasSuffix(string(data), "\n") {
+				b.WriteString("\n")
+			}
+		}
+	}
+	if tail := readLogTail(req.LogPath, crashLogTailLines); tail != "" {
+		b.WriteString("\n===== 游戏日志（尾部）=====\n")
+		b.WriteString(tail)
+		b.WriteString("\n")
+	}
+	return log.Scrub(b.String(), home)
 }
 
-// cmdExportCrashReport 导出崩溃报告：.zip 为目标时同时写入报告与日志摘录，否则写单个文本文件。
-func (a *App) cmdExportCrashReport(ctx context.Context, req ui.CrashReportRequest, dest string) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("app: 导出崩溃报告已取消: %w", err)
-	}
-	if strings.TrimSpace(dest) == "" {
-		return fmt.Errorf("app: 崩溃报告导出路径不能为空")
+// cmdCopyCrashReport 把完整崩溃诊断文本写入剪贴板。
+func (a *App) cmdCopyCrashReport(ctx context.Context, req ui.CrashReportRequest) error {
+	if a.Platform == nil {
+		return fmt.Errorf("platform: %w", platform.ErrUnsupported)
 	}
 	home, _ := os.UserHomeDir()
-	report := a.crashReportContent(req, home)
-	tail := scrubCrashText(readLogTail(req.LogPath, 200), home)
-	if strings.HasSuffix(strings.ToLower(dest), ".zip") {
-		return writeCrashZip(dest, report, tail)
-	}
-	body := report
-	if tail != "" {
-		body += "\n===== 游戏日志（尾部）=====\n" + tail + "\n"
-	}
-	if err := os.WriteFile(dest, []byte(body), 0o644); err != nil {
-		return fmt.Errorf("app: 写入崩溃报告失败: %w", err)
-	}
-	return nil
+	return a.Platform.SetText(ctx, a.crashReportContent(req, home))
 }
 
-// writeCrashZip 把崩溃报告与日志摘录打包为 zip。
-func writeCrashZip(dest, report, tail string) error {
-	parent := filepath.Dir(dest)
-	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return fmt.Errorf("app: 创建崩溃报告目录失败: %w", err)
+// cmdExportCrashReport 把完整崩溃诊断文本保存为 logs/ 下的单个文本文件并返回路径。
+func (a *App) cmdExportCrashReport(ctx context.Context, req ui.CrashReportRequest) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("app: 导出崩溃报告已取消: %w", err)
 	}
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	add := func(name, content string) error {
-		w, err := zw.Create(name)
-		if err != nil {
-			return err
+	home, _ := os.UserHomeDir()
+	body := a.crashReportContent(req, home)
+	if err := os.MkdirAll(a.LogsDir, 0o700); err != nil {
+		return "", fmt.Errorf("app: 创建日志目录失败: %w", err)
+	}
+	dest, err := writeCrashExport(a.LogsDir, req, body)
+	if err != nil {
+		return "", err
+	}
+	return dest, nil
+}
+
+// writeCrashExport 生成不覆盖已有文件的时间戳文件名并写入内容。
+func writeCrashExport(dir string, req ui.CrashReportRequest, body string) (string, error) {
+	base := fmt.Sprintf("crash-%s-%d", safeFileComponent(req.Instance), req.At)
+	for i := 0; i < 100; i++ {
+		name := base + ".txt"
+		if i > 0 {
+			name = fmt.Sprintf("%s-%d.txt", base, i)
 		}
-		_, err = w.Write([]byte(content))
-		return err
+		path := filepath.Join(dir, name)
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if os.IsExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("app: 创建崩溃报告失败: %w", err)
+		}
+		if _, err := file.WriteString(body); err != nil {
+			_ = file.Close()
+			return "", fmt.Errorf("app: 写入崩溃报告失败: %w", err)
+		}
+		if err := file.Close(); err != nil {
+			return "", fmt.Errorf("app: 关闭崩溃报告失败: %w", err)
+		}
+		return path, nil
 	}
-	if err := add("crash-report.txt", report); err != nil {
-		zw.Close()
-		return fmt.Errorf("app: 写入崩溃报告压缩包失败: %w", err)
+	return "", fmt.Errorf("app: 无法生成不重复的崩溃报告文件名")
+}
+
+// safeFileComponent 把实例名转为可用的文件名片段。
+func safeFileComponent(name string) string {
+	s := strings.Map(func(r rune) rune {
+		switch r {
+		case '/', '\\', ':', '*', '?', '"', '<', '>', '|':
+			return '_'
+		}
+		if r < 0x20 {
+			return '_'
+		}
+		return r
+	}, strings.TrimSpace(name))
+	if s == "" {
+		return "instance"
 	}
-	if err := add("game-log.txt", tail); err != nil {
-		zw.Close()
-		return fmt.Errorf("app: 写入崩溃报告压缩包失败: %w", err)
-	}
-	if err := zw.Close(); err != nil {
-		return fmt.Errorf("app: 完成崩溃报告压缩包失败: %w", err)
-	}
-	if err := os.WriteFile(dest, buf.Bytes(), 0o644); err != nil {
-		return fmt.Errorf("app: 写入崩溃报告压缩包失败: %w", err)
-	}
-	return nil
+	return s
 }

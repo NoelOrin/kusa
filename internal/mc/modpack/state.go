@@ -37,11 +37,11 @@ func readState(instanceDir string) (packState, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return packState{}, nil
 		}
-		return packState{}, fmt.Errorf("%w: 读取断点状态失败: %v", ErrInvalidPack, err)
+		return packState{}, fmt.Errorf("%w: 读取断点状态失败: %w", ErrInvalidPack, err)
 	}
 	var st packState
 	if err := json.Unmarshal(data, &st); err != nil {
-		return packState{}, fmt.Errorf("%w: 解析断点状态失败: %v", ErrInvalidPack, err)
+		return packState{}, fmt.Errorf("%w: 解析断点状态失败: %w", ErrInvalidPack, err)
 	}
 	return st, nil
 }

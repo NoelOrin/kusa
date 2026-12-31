@@ -30,35 +30,35 @@ func dependencyServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	var optionalCalls atomic.Int32
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v2/versions/a-ver", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, http.StatusOK, modrinthVersionJSON("a-ver", "proj-a", "a.jar", "a-sha1", []map[string]any{
+		writeJSON(t, w, modrinthVersionJSON("a-ver", "proj-a", "a.jar", "a-sha1", []map[string]any{
 			{"project_id": "proj-b", "dependency_type": "required"},
 			{"project_id": "proj-emb", "dependency_type": "embedded"},
 		}))
 	})
 	mux.HandleFunc("/v2/project/proj-b/version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, http.StatusOK, []map[string]any{
+		writeJSON(t, w, []map[string]any{
 			modrinthVersionJSON("b-ver", "proj-b", "b.jar", "b-sha1", nil),
 		})
 	})
 	mux.HandleFunc("/v2/versions/opt-ver", func(w http.ResponseWriter, r *http.Request) {
 		optionalCalls.Add(1)
-		writeJSON(t, w, http.StatusOK, modrinthVersionJSON("opt-ver", "proj-opt", "opt.jar", "opt-sha1", nil))
+		writeJSON(t, w, modrinthVersionJSON("opt-ver", "proj-opt", "opt.jar", "opt-sha1", nil))
 	})
 	mux.HandleFunc("/v2/versions/inc-ver", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, http.StatusOK, modrinthVersionJSON("inc-ver", "proj-inc", "inc.jar", "inc-sha1", nil))
+		writeJSON(t, w, modrinthVersionJSON("inc-ver", "proj-inc", "inc.jar", "inc-sha1", nil))
 	})
 	mux.HandleFunc("/v2/versions/cyc-a", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, http.StatusOK, modrinthVersionJSON("cyc-a", "proj-cyc-a", "ca.jar", "ca-sha1", []map[string]any{
+		writeJSON(t, w, modrinthVersionJSON("cyc-a", "proj-cyc-a", "ca.jar", "ca-sha1", []map[string]any{
 			{"project_id": "proj-cyc-b", "version_id": "cyc-b", "dependency_type": "required"},
 		}))
 	})
 	mux.HandleFunc("/v2/versions/cyc-b", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, http.StatusOK, modrinthVersionJSON("cyc-b", "proj-cyc-b", "cb.jar", "cb-sha1", []map[string]any{
+		writeJSON(t, w, modrinthVersionJSON("cyc-b", "proj-cyc-b", "cb.jar", "cb-sha1", []map[string]any{
 			{"project_id": "proj-cyc-a", "version_id": "cyc-a", "dependency_type": "required"},
 		}))
 	})
 	mux.HandleFunc("/v2/versions/self-ver", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, http.StatusOK, modrinthVersionJSON("self-ver", "proj-self", "self.jar", "self-sha1", []map[string]any{
+		writeJSON(t, w, modrinthVersionJSON("self-ver", "proj-self", "self.jar", "self-sha1", []map[string]any{
 			{"project_id": "proj-self", "version_id": "self-ver", "dependency_type": "required"},
 		}))
 	})

@@ -13,9 +13,9 @@ import (
 	"time"
 )
 
-// Copy 把实例目录完整复制为 to，并重写 instance.json 的名称与时间戳。
+// Copy 把实例版本目录完整复制为 to，并同步版本 JSON/JAR 文件名与 id。
 //
-// 只复制实例自身目录，不触碰共享的 GameRoot 或共享 mods/saves 目录。
+// 只复制实例自身目录（versions/<from>），不触碰共享 GameRoot 或共享 mods/saves。
 func (m *Manager) Copy(ctx context.Context, from, to string) (Instance, error) {
 	if err := ctx.Err(); err != nil {
 		return Instance{}, fmt.Errorf("instance: 复制实例已取消: %w", err)
@@ -27,28 +27,26 @@ func (m *Manager) Copy(ctx context.Context, from, to string) (Instance, error) {
 		return Instance{}, err
 	}
 	if from == to {
-		return Instance{}, fmt.Errorf("instance: %w: 目标实例名与来源相同 %q", ErrDuplicate, to)
+		return Instance{}, fmt.Errorf("%w: 目标实例名与来源相同 %q", ErrDuplicate, to)
 	}
 	srcDir, err := m.Dir(from)
 	if err != nil {
 		return Instance{}, err
 	}
-	duplicated, err := m.hasDuplicatedName(to, "")
-	if err != nil {
-		return Instance{}, err
+	if err := os.MkdirAll(m.VersionsRoot(), 0o755); err != nil {
+		return Instance{}, fmt.Errorf("instance: 创建 versions 目录失败: %w", err)
 	}
-	if duplicated {
-		return Instance{}, fmt.Errorf("instance: %w: %q", ErrDuplicate, to)
-	}
-	dstDir := filepath.Join(m.defaultRoot(), to)
-	if err := os.MkdirAll(m.defaultRoot(), 0o755); err != nil {
-		return Instance{}, fmt.Errorf("instance: 创建实例根目录失败: %w", err)
+	dstDir := filepath.Join(m.VersionsRoot(), to)
+	if _, statErr := os.Stat(dstDir); statErr == nil {
+		return Instance{}, fmt.Errorf("%w: %q", ErrDuplicate, to)
+	} else if !os.IsNotExist(statErr) {
+		return Instance{}, statErr
 	}
 	inst, err := m.Get(ctx, from)
 	if err != nil {
 		return Instance{}, err
 	}
-	staging, err := os.MkdirTemp(m.defaultRoot(), ".copy-*")
+	staging, err := os.MkdirTemp(m.VersionsRoot(), ".copy-*")
 	if err != nil {
 		return Instance{}, fmt.Errorf("instance: 创建复制临时目录失败: %w", err)
 	}
@@ -56,8 +54,12 @@ func (m *Manager) Copy(ctx context.Context, from, to string) (Instance, error) {
 	if err := copyTree(ctx, srcDir, staging); err != nil {
 		return Instance{}, fmt.Errorf("instance: 复制实例 %q 失败: %w", from, err)
 	}
+	if err := renameVersionIdentity(staging, from, to); err != nil {
+		return Instance{}, err
+	}
 	now := time.Now()
 	inst.Name = to
+	inst.VersionID = to
 	inst.CreatedAt = now
 	inst.UpdatedAt = now
 	if err := m.writeMeta(staging, inst); err != nil {
@@ -66,17 +68,10 @@ func (m *Manager) Copy(ctx context.Context, from, to string) (Instance, error) {
 	if err := os.Rename(staging, dstDir); err != nil {
 		return Instance{}, fmt.Errorf("instance: 落盘复制实例 %q 失败: %w", to, err)
 	}
-	if err := EnsureLayout(LayoutFor(dstDir, inst)); err != nil {
-		os.RemoveAll(dstDir)
-		return Instance{}, err
-	}
 	return inst, nil
 }
 
-// ImportArchive 从实例导出 zip 导入为新实例。
-//
-// 压缩包可以以 instance.json 为根，也可以包在单层目录里；条目路径越界或含符号链接时拒绝。
-// 实例名取自 instance.json，未填时取压缩包文件名；同名实例已存在返回 ErrDuplicate。
+// ImportArchive 从实例导出 zip 导入为新实例，落盘到 versions/<实例名>。
 func (m *Manager) ImportArchive(ctx context.Context, archivePath string) (Instance, error) {
 	if err := ctx.Err(); err != nil {
 		return Instance{}, fmt.Errorf("instance: 导入实例已取消: %w", err)
@@ -84,10 +79,10 @@ func (m *Manager) ImportArchive(ctx context.Context, archivePath string) (Instan
 	if strings.TrimSpace(archivePath) == "" {
 		return Instance{}, fmt.Errorf("instance: 实例压缩包路径不能为空")
 	}
-	if err := os.MkdirAll(m.defaultRoot(), 0o755); err != nil {
-		return Instance{}, fmt.Errorf("instance: 创建实例根目录失败: %w", err)
+	if err := os.MkdirAll(m.VersionsRoot(), 0o755); err != nil {
+		return Instance{}, fmt.Errorf("instance: 创建 versions 目录失败: %w", err)
 	}
-	staging, err := os.MkdirTemp(m.defaultRoot(), ".import-*")
+	staging, err := os.MkdirTemp(m.VersionsRoot(), ".import-*")
 	if err != nil {
 		return Instance{}, fmt.Errorf("instance: 创建导入临时目录失败: %w", err)
 	}
@@ -115,12 +110,12 @@ func (m *Manager) ImportArchive(ctx context.Context, archivePath string) (Instan
 		dst := filepath.Join(staging, clean)
 		if entry.FileInfo().IsDir() {
 			if err := os.MkdirAll(dst, 0o755); err != nil {
-				return Instance{}, fmt.Errorf("instance: 创建实例目录失败: %w", err)
+				return Instance{}, err
 			}
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return Instance{}, fmt.Errorf("instance: 创建实例父目录失败: %w", err)
+			return Instance{}, err
 		}
 		if err := extractArchiveFile(dst, entry); err != nil {
 			return Instance{}, err
@@ -131,13 +126,13 @@ func (m *Manager) ImportArchive(ctx context.Context, archivePath string) (Instan
 	if err != nil {
 		return Instance{}, err
 	}
-	data, err := os.ReadFile(filepath.Join(base, MetaFileName))
-	if err != nil {
-		return Instance{}, fmt.Errorf("instance: %w: 读取实例元数据失败: %v", ErrCorruptMetadata, err)
-	}
-	var inst Instance
-	if err := json.Unmarshal(data, &inst); err != nil {
-		return Instance{}, fmt.Errorf("instance: %w: 解析实例元数据失败: %w", ErrCorruptMetadata, err)
+	inst := Instance{Isolated: true}
+	if data, readErr := os.ReadFile(filepath.Join(base, MetaFileName)); readErr == nil {
+		if err := json.Unmarshal(data, &inst); err != nil {
+			return Instance{}, fmt.Errorf("instance: %w: 解析实例元数据失败: %w", ErrCorruptMetadata, err)
+		}
+	} else if !os.IsNotExist(readErr) {
+		return Instance{}, readErr
 	}
 	inst.Name = strings.TrimSpace(inst.Name)
 	if inst.Name == "" {
@@ -146,15 +141,32 @@ func (m *Manager) ImportArchive(ctx context.Context, archivePath string) (Instan
 	if err := inst.Validate(); err != nil {
 		return Instance{}, err
 	}
-	duplicated, err := m.hasDuplicatedName(inst.Name, "")
-	if err != nil {
+	target := filepath.Join(m.VersionsRoot(), inst.Name)
+	if _, statErr := os.Stat(target); statErr == nil {
+		return Instance{}, fmt.Errorf("%w: %q", ErrDuplicate, inst.Name)
+	} else if !os.IsNotExist(statErr) {
+		return Instance{}, statErr
+	}
+	if findVersionJSON(base, inst.Name) == "" {
+		if strings.TrimSpace(inst.VersionID) == "" || inst.VersionID == inst.Name {
+			return Instance{}, fmt.Errorf("instance: %w: 压缩包缺少版本清单", ErrCorruptMetadata)
+		}
+		obj := map[string]json.RawMessage{}
+		setJSONString(obj, "id", inst.Name)
+		setJSONString(obj, "inheritsFrom", inst.VersionID)
+		out, err := json.MarshalIndent(obj, "", "  ")
+		if err != nil {
+			return Instance{}, err
+		}
+		if err := os.WriteFile(filepath.Join(base, inst.Name+".json"), out, 0o644); err != nil {
+			return Instance{}, err
+		}
+	}
+	if err := renameVersionIdentity(base, "", inst.Name); err != nil {
 		return Instance{}, err
 	}
-	if duplicated {
-		return Instance{}, fmt.Errorf("instance: %w: %q", ErrDuplicate, inst.Name)
-	}
-	target := filepath.Join(m.defaultRoot(), inst.Name)
 	now := time.Now()
+	inst.VersionID = inst.Name
 	inst.CreatedAt = now
 	inst.UpdatedAt = now
 	if err := m.writeMeta(base, inst); err != nil {
@@ -163,19 +175,28 @@ func (m *Manager) ImportArchive(ctx context.Context, archivePath string) (Instan
 	if err := os.Rename(base, target); err != nil {
 		return Instance{}, fmt.Errorf("instance: 落盘导入实例 %q 失败: %w", inst.Name, err)
 	}
-	if err := EnsureLayout(LayoutFor(target, inst)); err != nil {
-		os.RemoveAll(target)
-		return Instance{}, err
-	}
 	return inst, nil
 }
 
-// locateImportedInstance 在解压目录中定位含 instance.json 的实例根。
+// locateImportedInstance 在解压目录中定位含 instance.json 或版本 json 的实例根。
 func locateImportedInstance(staging string) (string, error) {
-	if _, err := os.Stat(filepath.Join(staging, MetaFileName)); err == nil {
+	isInstanceDir := func(dir string) bool {
+		if _, err := os.Stat(filepath.Join(dir, MetaFileName)); err == nil {
+			return true
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return false
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") && e.Name() != MetaFileName {
+				return true
+			}
+		}
+		return false
+	}
+	if isInstanceDir(staging) {
 		return staging, nil
-	} else if !os.IsNotExist(err) {
-		return "", fmt.Errorf("instance: 检查实例元数据失败: %w", err)
 	}
 	entries, err := os.ReadDir(staging)
 	if err != nil {
@@ -187,7 +208,7 @@ func locateImportedInstance(staging string) (string, error) {
 			continue
 		}
 		dir := filepath.Join(staging, e.Name())
-		if _, err := os.Stat(filepath.Join(dir, MetaFileName)); err != nil {
+		if !isInstanceDir(dir) {
 			continue
 		}
 		if found != "" {
@@ -196,7 +217,7 @@ func locateImportedInstance(staging string) (string, error) {
 		found = dir
 	}
 	if found == "" {
-		return "", fmt.Errorf("instance: %w: 压缩包缺少 %s", ErrCorruptMetadata, MetaFileName)
+		return "", fmt.Errorf("instance: %w: 压缩包缺少实例配置或版本清单", ErrCorruptMetadata)
 	}
 	return found, nil
 }

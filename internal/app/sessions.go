@@ -19,8 +19,17 @@ func (a *App) cmdListSessions() []ui.SessionView {
 	for name, session := range a.sessions {
 		sessions[name] = session
 	}
+	preparing := make(map[string]*launchPreparation, len(a.preparing))
+	for name, prep := range a.preparing {
+		preparing[name] = prep
+	}
 	a.mu.Unlock()
-	views := make([]ui.SessionView, 0, len(sessions))
+	views := make([]ui.SessionView, 0, len(sessions)+len(preparing))
+	for name, prep := range preparing {
+		if _, exists := sessions[name]; !exists {
+			views = append(views, ui.SessionView{Instance: name, State: "starting", StartedAt: prep.startedAt.UnixMilli()})
+		}
+	}
 	for name, session := range sessions {
 		info := session.Info()
 		views = append(views, ui.SessionView{
@@ -49,10 +58,24 @@ func (a *App) sessionFor(instance string) (*launch.Session, error) {
 	return session, nil
 }
 
-// cmdCancelLaunch 结束指定实例的游戏会话进程。
+func (a *App) cancelPreparing(instance string) bool {
+	a.mu.Lock()
+	prep := a.preparing[instance]
+	a.mu.Unlock()
+	if prep == nil {
+		return false
+	}
+	prep.cancel()
+	return true
+}
+
+// cmdCancelLaunch 结束指定实例的游戏会话进程或启动准备。
 func (a *App) cmdCancelLaunch(ctx context.Context, instance string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("app: 结束游戏进程已取消: %w", err)
+	}
+	if a.cancelPreparing(instance) {
+		return nil
 	}
 	session, err := a.sessionFor(instance)
 	if err != nil {
@@ -65,6 +88,9 @@ func (a *App) cmdCancelLaunch(ctx context.Context, instance string) error {
 func (a *App) cmdKillLaunch(ctx context.Context, instance string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("app: 强制结束游戏进程已取消: %w", err)
+	}
+	if a.cancelPreparing(instance) {
+		return nil
 	}
 	session, err := a.sessionFor(instance)
 	if err != nil {

@@ -9,22 +9,22 @@
 | --- | --- |
 | `cmd/kusa` | 入口，零逻辑，转交 `internal/cli` |
 | `internal/cli` | 命令行：`version` / `info` / `help` / `modpack import` / `update check` / `config show\|reset`，无参数启动界面 |
-| `internal/app` | 组装根：单实例、装配、命令注入、配置服务、更新与 CLI 转发 |
-| `internal/app/update` | 更新检查：JSON 清单 + sha256 + 可选 Ed25519 验签，公告缓存 |
+| `internal/app` | 组装根：单实例、装配、命令注入、配置服务与 CLI 转发；业务编排在领域包 |
+| `internal/update` | 更新检查：JSON 清单 + sha256 + 可选 Ed25519 验签，公告缓存 |
 | `internal/ui` | 表现层：和风点阵卡片界面，纯白底铺疏朗像素纸纹（18px 间距、2.2px 方点、若草绿 14%）与右上角像素草叶水印、44px 透明标题栏（像素草字印标 + 像素 kusa wordmark）、188px 索引侧栏（启动页顶部是主题色启动卡：账号、带圆形播放图标的白色胶囊启动按钮、分段像素进度与实例入口）、主色胶囊选中态、两行大标题（页面名 + 灰色品牌续句）、18px 圆角带柔和投影白卡与草墨公告卡（像素草叶/太阳/方块小标、像素虚线、草坡点阵插画）；界面动效基于 MyGo 弹簧与缓动（导航胶囊滑动、页面进出场、主题色过渡、按钮弹性微动效）；事件快照与命令注入 |
 | `internal/ui/i18n` | 文案唯一来源，中文默认 |
 | `internal/theme` | 主题：规格、内置配色、品牌色派生、token 覆写、主题文件、明暗与外观 |
 | `internal/mc/version` | 版本清单目录、继承链合并、规则求值、Library/native/classpath、资源索引 |
-| `internal/mc/java` | Java 多来源探测、版本约束、偏好选择、自动下载与安装 |
+| `internal/mc/java` | Java 多来源探测、手动路径与托管目录管理、版本约束、偏好选择、自动下载与安装 |
 | `internal/mc/launch` | 启动命令拼装、会话生命周期、GPU 偏好、日志与崩溃分析 |
 | `internal/mc/memory` | 内存分配：按物理内存/当前可用内存/已启用模组/加载器档位自动计算，并合并全局与实例内存策略 |
 | `internal/mc/instance` | 实例管理、版本隔离、扫描分类、mod 解析、导出 |
 | `internal/mc/saves` + `internal/nbt` | 存档扫描与 level.dat 基础读取、NBT 编解码 |
-| `internal/mc/install` | 安装规划与执行：兼容评估、恢复/回滚、断点续装、native 解压 |
+| `internal/mc/install` | 安装规划与执行：加载器组合解析、版本清单合并、兼容评估、恢复/回滚、断点续装、native 解压 |
 | `internal/mc/loader` | Fabric / LegacyFabric / Forge / NeoForge / OptiFine / LiteLoader / LabyMod |
 | `internal/mc/comp` | 资源项目：Modrinth v2 / CurseForge v1 检索（mod/整合包/资源包/光影/数据包/世界）、依赖解析、收藏、缓存、浅分页排序、下载 |
 | `internal/mc/auth` | 离线 / Microsoft OAuth2+PKCE / Yggdrasil、皮肤查询与上传、加密凭据 |
-| `internal/mc/modpack` | 整合包格式解析与安装：标准版本压缩包 / HMCL / MultiMC / CurseForge / Modrinth / MCBBS |
+| `internal/mc/modpack` | 整合包格式解析、安装与导出：标准版本压缩包 / HMCL / MultiMC / CurseForge / Modrinth / MCBBS |
 | `internal/mc/link` | McPing 1.7+/旧版、服务器列表、EasyTier 隧道与房间（L1） |
 | `internal/net` | 多源下载：BMCLAPI/MirrorZ/官方排序、Range 自适应分段、配额限速、队列进度；断点续传、读空闲超时自动重连、单任务取消 |
 | `internal/config` | 唯一配置源，只在 `Load` 迁移与校验、`Save` 原子落盘；含启动默认参数、下载镜像、更新源与 OAuth 配置 |
@@ -46,7 +46,7 @@ macOS `sysctl hw.memsize` + `vm_stat`），不调用 `system_profiler` 或 Power
 
 ## 主题
 
-默认主题是「草」：纯白底、暖墨文字、若草绿（`#4a7436`）主色，草字印标 wordmark、若草绿点阵纸纹、圆角白卡与主题色/墨色块，不使用渐变，标题与正文使用系统无衬线字体，
+默认主题是「草」：纯白底、暖墨文字、若草绿（`#4a7436`）主色，草字印标 wordmark、若草绿点阵纸纹、圆角白卡与主题色/墨色块，不使用渐变，标题与正文使用内嵌的思源黑体（Noto Sans SC，子集化可变字体，SIL OFL 1.1），
 窗口内主背景一律为白色。设置 → 启动器 → 个性化可在 9 套和风色板之间切换：
 草（默认）、朱、藍、抹茶、山吹、藤、桜、墨、常磐；每套是完整的 40 个 token，
 定义在 `internal/theme/preset.go`，主色取自日本传统色。
@@ -77,10 +77,13 @@ go build -o bin/kusa ./cmd/kusa
 ## 检查
 
 ```bash
+go tool golangci-lint run ./...
 go vet ./...
 go test ./...
 GOOS=windows go build ./...
 ```
+
+首次克隆后运行 `lefthook install` 安装钩子：pre-commit 会格式化暂存的 Go 文件并跑全仓 lint，失败即阻断提交；CI 同样执行 lint。
 
 ## 分支管理
 

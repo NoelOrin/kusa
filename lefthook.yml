@@ -1,6 +1,18 @@
 # 统一的提交身份门禁：父仓与所有 submodule 都必须用
 #   NoelOrin <noelorin@outlook.com>
 # 由 `lefthook install` 装进各仓 .git/hooks；每次提交时校验 author 与 committer。
+# pre-commit 在提交前格式化并 lint 全部 Go 代码；golangci-lint 版本由 go.mod 的 tool 指令固定。
+pre-commit:
+  parallel: false
+  commands:
+    fmt:
+      glob: "*.go"
+      run: go tool golangci-lint fmt {staged_files}
+      stage_fixed: true
+    lint:
+      glob: "*.go"
+      run: go tool golangci-lint run ./...
+
 # 用 commit-msg 而不是 pre-commit：后者在没有 staged 文件时会跳过，前者总会执行。
 commit-msg:
   commands:

@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/NoelOrin/kusa/internal/config"
 	"github.com/NoelOrin/kusa/internal/platform"
 )
 
@@ -59,8 +58,9 @@ func TestMicrosoftPKCEChallenge(t *testing.T) {
 }
 
 type msTestState struct {
-	challenge string
-	refreshed int
+	challenge   string
+	refreshed   int
+	devicePolls int
 }
 
 func newMicrosoftTestServer(t *testing.T, st *msTestState) *httptest.Server {
@@ -68,6 +68,18 @@ func newMicrosoftTestServer(t *testing.T, st *msTestState) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/devicecode":
+			if r.FormValue("client_id") != "test-client" || !strings.Contains(r.FormValue("scope"), "XboxLive.signin") {
+				writeYggError(w, http.StatusBadRequest, "invalid_request", "设备代码请求参数错误")
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"device_code":      "dev-code",
+				"user_code":        "ABCD-1234",
+				"verification_uri": "https://microsoft.com/devicelogin",
+				"interval":         1,
+				"expires_in":       60,
+			})
 		case "/token":
 			if err := r.ParseForm(); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
@@ -78,6 +90,16 @@ func newMicrosoftTestServer(t *testing.T, st *msTestState) *httptest.Server {
 				return
 			}
 			switch r.Form.Get("grant_type") {
+			case "urn:ietf:params:oauth:grant-type:device_code":
+				if r.Form.Get("device_code") != "dev-code" {
+					writeYggError(w, http.StatusBadRequest, "bad_verification_code", "device_code 无效")
+					return
+				}
+				st.devicePolls++
+				if st.devicePolls == 1 {
+					writeYggError(w, http.StatusBadRequest, "authorization_pending", "等待用户在验证页输入代码")
+					return
+				}
 			case "authorization_code":
 				if r.Form.Get("code") != "auth-code" || r.Form.Get("code_verifier") == "" {
 					writeYggError(w, http.StatusBadRequest, "invalid_grant", "授权码或 verifier 错误")
@@ -128,11 +150,13 @@ func newMicrosoftTestServer(t *testing.T, st *msTestState) *httptest.Server {
 	}))
 }
 
-func microsoftTestProvider(cfg config.Launcher, srvURL string, os platform.OS) *MicrosoftProvider {
-	p := NewMicrosoftProvider(cfg, os)
+func microsoftTestProvider(srvURL string, os platform.OS) *MicrosoftProvider {
+	p := NewMicrosoftProvider(os)
+	p.ClientID = "test-client"
 	p.Endpoints = MicrosoftEndpoints{
 		AuthorizeURL:     "https://login.example.com/authorize",
 		TokenURL:         srvURL + "/token",
+		DeviceCodeURL:    srvURL + "/devicecode",
 		XboxLiveURL:      srvURL + "/xbl",
 		XSTSURL:          srvURL + "/xsts",
 		MinecraftAuthURL: srvURL + "/mc-auth",
@@ -174,10 +198,7 @@ func TestMicrosoftLoopbackSuccess(t *testing.T) {
 	st := &msTestState{}
 	srv := newMicrosoftTestServer(t, st)
 	defer srv.Close()
-	cfg := config.Default()
-	cfg.MicrosoftClientID = "test-client"
-	cfg.MicrosoftRedirectURI = "http://127.0.0.1:0"
-	p := microsoftTestProvider(cfg, srv.URL, &fakeOS{})
+	p := microsoftTestProvider(srv.URL, &fakeOS{})
 	id, err := p.Login(context.Background(), LoginRequest{Prompt: loopbackPrompt(t, st)})
 	if err != nil {
 		t.Fatal(err)
@@ -203,10 +224,7 @@ func TestMicrosoftCancelReturnsErrCancelled(t *testing.T) {
 	st := &msTestState{}
 	srv := newMicrosoftTestServer(t, st)
 	defer srv.Close()
-	cfg := config.Default()
-	cfg.MicrosoftClientID = "test-client"
-	cfg.MicrosoftRedirectURI = "http://127.0.0.1:0"
-	p := microsoftTestProvider(cfg, srv.URL, &fakeOS{})
+	p := microsoftTestProvider(srv.URL, &fakeOS{})
 	_, err := p.Login(context.Background(), LoginRequest{Prompt: func(string) error { return nil }})
 	if !errors.Is(err, ErrCancelled) {
 		t.Fatalf("Login() = %v, want ErrCancelled", err)
@@ -219,18 +237,49 @@ func TestMicrosoftCancelReturnsErrCancelled(t *testing.T) {
 	}
 }
 
-func TestMicrosoftEmptyConfigUnavailable(t *testing.T) {
-	cfg := config.Default()
-	for _, tc := range []config.Launcher{cfg, func() config.Launcher { c := cfg; c.MicrosoftClientID = "id"; return c }(), func() config.Launcher { c := cfg; c.MicrosoftRedirectURI = "http://127.0.0.1:0"; return c }(), func() config.Launcher {
-		c := cfg
-		c.MicrosoftClientID = "id"
-		c.MicrosoftRedirectURI = "http://example.com/cb"
-		return c
-	}()} {
-		p := NewMicrosoftProvider(tc, &fakeOS{})
-		if _, err := p.Login(context.Background(), LoginRequest{}); !errors.Is(err, ErrUnsupportedMethod) {
-			t.Fatalf("配置不全应返回 ErrUnsupportedMethod, got %v", err)
-		}
+func TestMicrosoftMissingClientIDUnavailable(t *testing.T) {
+	os := &fakeOS{}
+	t.Setenv("KUSA_MS_CLIENT_ID", "")
+	p := NewMicrosoftProvider(os)
+	if p.ClientID != "" {
+		t.Fatalf("无注入且无环境变量时 ClientID 应为空: %q", p.ClientID)
+	}
+	if _, err := p.Login(context.Background(), LoginRequest{}); !errors.Is(err, ErrUnsupportedMethod) {
+		t.Fatalf("缺 Client ID 应返回 ErrUnsupportedMethod, got %v", err)
+	}
+	if _, err := p.Login(context.Background(), LoginRequest{OnDeviceCode: func(DeviceCodePrompt) {}}); !errors.Is(err, ErrUnsupportedMethod) {
+		t.Fatalf("设备代码流缺 Client ID 应返回 ErrUnsupportedMethod, got %v", err)
+	}
+}
+
+// 开发构建：Client ID 回退读 KUSA_MS_CLIENT_ID 环境变量。
+func TestMicrosoftClientIDFromEnv(t *testing.T) {
+	t.Setenv("KUSA_MS_CLIENT_ID", "  env-client  ")
+	p := NewMicrosoftProvider(&fakeOS{})
+	if p.ClientID != "env-client" {
+		t.Fatalf("ClientID = %q, want env-client", p.ClientID)
+	}
+}
+
+// 设备代码流：展示用户代码 → 轮询 authorization_pending → 拿到令牌 → 完成 Xbox/Minecraft 链路。
+func TestMicrosoftDeviceCodeLogin(t *testing.T) {
+	st := &msTestState{}
+	srv := newMicrosoftTestServer(t, st)
+	defer srv.Close()
+	p := microsoftTestProvider(srv.URL, &fakeOS{})
+	var prompt DeviceCodePrompt
+	id, err := p.Login(context.Background(), LoginRequest{OnDeviceCode: func(dc DeviceCodePrompt) { prompt = dc }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prompt.UserCode != "ABCD-1234" || prompt.VerificationURL != "https://microsoft.com/devicelogin" {
+		t.Fatalf("设备代码提示 = %+v", prompt)
+	}
+	if st.devicePolls != 2 {
+		t.Fatalf("轮询次数 = %d, want 2（一次 pending 一次成功）", st.devicePolls)
+	}
+	if id.Account.Method != MethodMicrosoft || id.Account.Username != "Steve" || id.Token.AccessToken != "mc-access-1" {
+		t.Fatalf("设备代码登录结果 = %+v", id)
 	}
 }
 
@@ -239,10 +288,7 @@ func TestMicrosoftOpenURLFallback(t *testing.T) {
 	srv := newMicrosoftTestServer(t, st)
 	defer srv.Close()
 	os := &fakeOS{}
-	cfg := config.Default()
-	cfg.MicrosoftClientID = "test-client"
-	cfg.MicrosoftRedirectURI = "http://127.0.0.1:0"
-	p := microsoftTestProvider(cfg, srv.URL, os)
+	p := microsoftTestProvider(srv.URL, os)
 	// 无 Prompt 时通过 platform.OpenURL 打开授权页；用返回的 URL 模拟回调。
 	go func() {
 		// 等待 listener 启动与 OpenURL 被调用。

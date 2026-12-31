@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/NoelOrin/kusa/internal/event"
+	"github.com/NoelOrin/kusa/internal/log"
 	"github.com/NoelOrin/kusa/internal/mc/auth"
 	"github.com/NoelOrin/kusa/internal/mc/launch/analysis"
 )
@@ -28,13 +30,16 @@ type Result struct {
 	Diagnosis analysis.Diagnosis
 	// LogPath 是会话日志路径；未落盘时为空。
 	LogPath string
+	// CrashReportPath 是本次会话新增的游戏崩溃报告路径；没有时为空。
+	CrashReportPath string
 }
 
 // Session 管理一次游戏启动的生命周期：令牌校验/刷新、GPU 偏好、命令准备、
 // 进程启动、日志脱敏落盘、事件发布与崩溃诊断。
 type Session struct {
-	opts Options
-	bus  *event.Bus
+	opts   Options
+	bus    *event.Bus
+	logger *slog.Logger
 
 	mu        sync.Mutex
 	state     State
@@ -67,6 +72,7 @@ func NewSession(opts Options, bus *event.Bus) *Session {
 	return &Session{
 		opts:   opts,
 		bus:    bus,
+		logger: log.OrDiscard(opts.Log),
 		state:  StateIdle,
 		parser: &analysis.Parser{},
 		watch:  &StageDetector{},
@@ -215,6 +221,7 @@ func (s *Session) publishStage(stage string) {
 	if s.bus == nil || stage == "" {
 		return
 	}
+	s.logger.Debug("启动阶段推进", log.KeyInstance, s.opts.SessionID, log.KeyStage, stage)
 	s.bus.Publish(event.TopicLaunchStage, event.LaunchStage{Instance: s.opts.SessionID, Stage: stage})
 }
 
@@ -283,30 +290,32 @@ func (s *Session) finish(proc *Process) {
 	for _, ln := range s.parser.Finish() {
 		s.emit(ln)
 	}
-	tail := crashReportTail(opts.GameDir, baseline)
+	crashReportPath, tail := newestCrashReport(opts.GameDir, baseline)
 	diag := analysis.Diagnose(s.lines, tail)
 
 	state := StateExited
 	switch {
-	case exitCode == 0:
-		state = StateExited
-	case ctx != nil && ctx.Err() != nil:
+	case exitCode != 0 && ctx != nil && ctx.Err() != nil:
 		state = StateCancelled
-	case diag.Cause != analysis.CauseUnknown:
+	case exitCode != 0 && diag.Cause != analysis.CauseUnknown:
 		state = StateCrashed
-	default:
-		state = StateExited
 	}
 
 	if logFile != nil {
 		_ = logFile.Close()
 	}
 	duration := time.Since(startTime)
+	attrs := []any{log.KeyInstance, opts.SessionID, "state", string(state), "exit_code", exitCode, "cause", string(diag.Cause), "duration_ms", duration.Milliseconds(), "log_path", logPath}
+	if waitErr != nil {
+		attrs = append(attrs, log.KeyErr, waitErr)
+	}
+	s.logger.Info("游戏会话结束", attrs...)
 	result := Result{
-		State:     state,
-		ExitCode:  exitCode,
-		Diagnosis: diag,
-		LogPath:   logPath,
+		State:           state,
+		ExitCode:        exitCode,
+		Diagnosis:       diag,
+		LogPath:         logPath,
+		CrashReportPath: crashReportPath,
 	}
 	var refreshedCopy *auth.Identity
 	if refreshed != nil {
@@ -320,6 +329,7 @@ func (s *Session) finish(proc *Process) {
 		Cause:             diag.Cause,
 		Evidence:          append([]string(nil), diag.Evidence...),
 		LogPath:           logPath,
+		CrashReportPath:   crashReportPath,
 		Duration:          duration,
 		RefreshedIdentity: refreshedCopy,
 	}
@@ -402,7 +412,7 @@ func (s *Session) Kill() error {
 }
 
 // stackCommand 构造导出运行栈的命令：优先同 Java 目录下的 jstack，其次 jcmd Thread.print。
-func stackCommand(javaPath string, pid int, goos string) (string, []string, error) {
+func stackCommand(javaPath string, pid int, goos string) (string, []string, error) { //nolint:unparam // Windows 构建下 goos 为 "windows"
 	javaDir := filepath.Dir(javaPath)
 	exe := ""
 	if goos == "windows" {

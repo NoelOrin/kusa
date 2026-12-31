@@ -31,7 +31,7 @@ func Validate(m Manifest) error {
 	for _, f := range m.Files {
 		clean, err := cleanRelPath(f.Path)
 		if err != nil {
-			return fmt.Errorf("%w: 文件路径 %q 无效: %v", ErrInvalidPack, f.Path, err)
+			return fmt.Errorf("%w: 文件路径 %q 无效: %w", ErrInvalidPack, f.Path, err)
 		}
 		if files[clean] {
 			return fmt.Errorf("%w: 重复文件路径 %q", ErrInvalidPack, clean)
@@ -51,11 +51,11 @@ func Validate(m Manifest) error {
 	overrides := make(map[string]bool, len(m.Overrides))
 	for _, o := range m.Overrides {
 		if _, err := cleanRelPath(o.Source); err != nil {
-			return fmt.Errorf("%w: 覆盖源 %q 无效: %v", ErrInvalidPack, o.Source, err)
+			return fmt.Errorf("%w: 覆盖源 %q 无效: %w", ErrInvalidPack, o.Source, err)
 		}
 		clean, err := cleanRelPath(o.Dest)
 		if err != nil {
-			return fmt.Errorf("%w: 覆盖目标 %q 无效: %v", ErrInvalidPack, o.Dest, err)
+			return fmt.Errorf("%w: 覆盖目标 %q 无效: %w", ErrInvalidPack, o.Dest, err)
 		}
 		if overrides[clean] {
 			return fmt.Errorf("%w: 重复覆盖目标 %q", ErrInvalidPack, clean)

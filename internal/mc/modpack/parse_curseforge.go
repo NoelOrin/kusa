@@ -46,7 +46,7 @@ func idString(raw json.RawMessage) string {
 func parseCurseForge(a *packArchive, data []byte) (Manifest, error) {
 	var raw cfManifest
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return Manifest{}, fmt.Errorf("%w: 解析 CurseForge manifest.json 失败: %v", ErrInvalidPack, err)
+		return Manifest{}, fmt.Errorf("%w: 解析 CurseForge manifest.json 失败: %w", ErrInvalidPack, err)
 	}
 	if strings.TrimSpace(raw.Minecraft.Version) == "" {
 		return Manifest{}, fmt.Errorf("%w: CurseForge 整合包缺少 Minecraft 版本", ErrInvalidPack)

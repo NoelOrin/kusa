@@ -16,6 +16,8 @@ var (
 	ErrLevelDatMissing = errors.New("saves: 缺少 level.dat")
 	// ErrCorruptNBT 表示 level.dat 内容损坏或字段类型不符。
 	ErrCorruptNBT = errors.New("saves: level.dat 损坏")
+	// ErrExists 表示目标存档已存在。
+	ErrExists = errors.New("saves: 存档已存在")
 )
 
 // ScanError 是扫描过程中单个存档的失败记录，通过 errors.Join 汇集。

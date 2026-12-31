@@ -28,7 +28,7 @@ var aprilFoolsIDs = map[string]bool{
 	"23w13a_or_b": true, "24w14potato": true, "25w14craftmine": true, "26w14a": true,
 }
 
-// Classify 按 Mojang 清单条目推断展示分组，规则对齐 PCL CE McVersionClassifier。
+// Classify 按 Mojang 清单条目推断展示分组。
 func Classify(v Summary) Category {
 	id := strings.ToLower(v.ID)
 	switch v.Type {

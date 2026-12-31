@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // offlineUUIDNamespace 是 UUIDv5 的 NameSpaceURL 字节表示。
@@ -40,6 +41,18 @@ func (*OfflineProvider) Method() Method {
 	return MethodOffline
 }
 
+// 离线用户名长度限制（3-16 个字符）。
+const (
+	MinOfflineUsernameLen = 3
+	MaxOfflineUsernameLen = 16
+)
+
+// ValidOfflineUsername 判断用户名是否符合离线账号规则：去除首尾空白后长度为 3-16 个字符。
+func ValidOfflineUsername(name string) bool {
+	n := utf8.RuneCountInString(strings.TrimSpace(name))
+	return n >= MinOfflineUsernameLen && n <= MaxOfflineUsernameLen
+}
+
 // Login 用用户名生成确定性离线 UUID 与固定访问令牌。
 func (*OfflineProvider) Login(ctx context.Context, req LoginRequest) (Identity, error) {
 	if err := ctx.Err(); err != nil {
@@ -48,6 +61,9 @@ func (*OfflineProvider) Login(ctx context.Context, req LoginRequest) (Identity, 
 	name := strings.TrimSpace(req.Username)
 	if name == "" {
 		return Identity{}, fmt.Errorf("auth: 离线用户名不能为空: %w", ErrInvalidCredentials)
+	}
+	if !ValidOfflineUsername(name) {
+		return Identity{}, fmt.Errorf("auth: 离线用户名长度需为 %d-%d 个字符: %w", MinOfflineUsernameLen, MaxOfflineUsernameLen, ErrInvalidCredentials)
 	}
 	now := time.Now().UTC()
 	uuid := OfflineUUID(name)

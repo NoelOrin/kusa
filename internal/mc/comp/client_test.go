@@ -34,7 +34,7 @@ func TestClientEndToEndDownload(t *testing.T) {
 	var fileHits atomic.Int32
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v2/search", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, http.StatusOK, map[string]any{
+		writeJSON(t, w, map[string]any{
 			"hits": []map[string]any{{
 				"project_id": "proj-lith", "slug": "lithium", "title": "Lithium",
 				"description": "优化", "categories": []string{"optimization"}, "downloads": 1,
@@ -45,7 +45,7 @@ func TestClientEndToEndDownload(t *testing.T) {
 	})
 	mux.HandleFunc("/v2/project/proj-lith/version", func(w http.ResponseWriter, r *http.Request) {
 		scheme := "http://" + r.Host
-		writeJSON(t, w, http.StatusOK, []map[string]any{{
+		writeJSON(t, w, []map[string]any{{
 			"id": "lith-ver", "project_id": "proj-lith", "version_number": "1.0", "version_type": "release",
 			"date_published": "2024-01-01T00:00:00Z", "game_versions": []string{"1.20.1"}, "loaders": []string{"fabric"},
 			"files": []map[string]any{{
@@ -57,7 +57,7 @@ func TestClientEndToEndDownload(t *testing.T) {
 	})
 	mux.HandleFunc("/v2/project/proj-dep/version", func(w http.ResponseWriter, r *http.Request) {
 		scheme := "http://" + r.Host
-		writeJSON(t, w, http.StatusOK, []map[string]any{{
+		writeJSON(t, w, []map[string]any{{
 			"id": "dep-ver", "project_id": "proj-dep", "version_number": "1.0", "version_type": "release",
 			"date_published": "2024-01-01T00:00:00Z", "game_versions": []string{"1.20.1"}, "loaders": []string{"fabric"},
 			"files": []map[string]any{{

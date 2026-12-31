@@ -71,6 +71,8 @@ type UISettings struct {
 	ShowTrivia bool `json:"showTrivia"`
 	// LockWindowSize 表示锁定启动器窗口大小。
 	LockWindowSize bool `json:"lockWindowSize"`
+	// FontFamily 是界面字体族；空表示内置思源黑体。
+	FontFamily string `json:"fontFamily,omitempty"`
 }
 
 // DefaultGameManageSettings 返回管理页默认值。
@@ -181,7 +183,7 @@ func isLocaleTag(v string) bool {
 		}
 		for i := 0; i < len(part); i++ {
 			c := part[i]
-			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
 				return false
 			}
 		}
