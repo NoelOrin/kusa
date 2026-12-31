@@ -11,7 +11,8 @@ if git rev-parse -q --verify "${tag}^" >/dev/null 2>&1; then
   if [[ "$channel" == "alpha" ]]; then
     prev="$(git tag --merged "${tag}^" --list 'v*-alpha.*' --sort=-v:refname | head -n 1 || true)"
   else
-    prev="$(git tag --merged "${tag}^" --list 'v*' --sort=-v:refname | grep -Ev -- '-alpha\.[0-9]+$' | head -n 1 || true)"
+    # rc/stable 只以上一个正式版为基线，跳过 alpha 与 rc 预发布标签。
+    prev="$(git tag --merged "${tag}^" --list 'v*' --sort=-v:refname | grep -Ev -- '-(alpha|rc)\.[0-9]+$' | head -n 1 || true)"
   fi
 fi
 range="$tag"
