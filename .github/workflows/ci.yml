@@ -3,6 +3,10 @@ name: CI
 on:
   push:
     branches: [release, develop]
+    # 纯文档推送不跑整套 Go CI；PR 不过滤，否则必需检查会一直 pending。
+    paths-ignore:
+      - docs/**
+      - README.md
   pull_request:
   workflow_dispatch:
 
@@ -11,7 +15,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # PR 与 develop 的连续 push 取消过期运行；release 不取消。
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
 
 jobs:
   lint:
