@@ -1,0 +1,49 @@
+name: E2E
+
+on:
+  push:
+    branches: [release, develop]
+    # 纯文档推送不跑 E2E；PR 不过滤，否则必需检查会一直 pending。
+    paths-ignore:
+      - docs/**
+      - README.md
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  # PR 与 develop 的连续 push 取消过期运行；release 不取消。
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
+
+jobs:
+  shard:
+    name: test (e2e ${{ matrix.shard }}/5)
+    timeout-minutes: 30
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: bash scripts/go-test-e2e-shard.sh ${{ matrix.shard }} 5
+
+  # 汇总分片结果，为分支保护提供单一稳定的必需检查 e2e。
+  e2e:
+    name: e2e
+    needs: [shard]
+    if: always()
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all shards passed
+        run: |
+          echo "shard result: ${{ needs.shard.result }}"
+          [[ "${{ needs.shard.result }}" == "success" ]]

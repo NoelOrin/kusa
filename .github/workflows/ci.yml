@@ -43,24 +43,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      # E2E 渲染测试另由 e2e job 分片并行执行；go test 会编译全部包，无需 go build ./...。
+      # E2E 渲染测试另由 E2E workflow 分片并行执行；go test 会编译全部包，无需 go build ./...。
       - run: go test -skip '^TestE2E' ./...
-
-  e2e:
-    name: test (e2e ${{ matrix.shard }}/5)
-    timeout-minutes: 30
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
-      - run: bash scripts/go-test-e2e-shard.sh ${{ matrix.shard }} 5
 
   # 交叉编译不依赖 lint/test，与检查并行跑以缩短关键路径。
   build:
