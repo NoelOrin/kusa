@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "branches": {
+    "develop": [
+      {
+        "version": 1,
+        "branch": "develop",
+        "commit": "d4a8fc1cf0cfdc77ae607f16b9f6617b56fa38a3",
+        "run_id": "52925206114",
+        "recorded_at": "2026-12-31T07:44:09Z",
+        "environment": {
+          "goos": "darwin",
+          "goarch": "arm64",
+          "cpu": "Apple M1 (Virtual)"
+        },
+        "samples": 5,
+        "thresholds": {
+          "time": 0.3,
+          "memory": 0.1
+        },
+        "benchmarks": {
+          "BenchmarkLogRing/lines": {
+            "ns_op": 14564.0,
+            "bytes_op": 57368.0,
+            "allocs_op": 2.0
+          },
+          "BenchmarkLogRing/push": {
+            "ns_op": 33289.0,
+            "bytes_op": 147456.0,
+            "allocs_op": 2.0
+          },
+          "BenchmarkUIFrame/community_search": {
+            "ns_op": 1465430.0,
+            "bytes_op": 45708.0,
+            "allocs_op": 416.0
+          },
+          "BenchmarkUIFrame/download_versions": {
+            "ns_op": 689963.0,
+            "bytes_op": 11029.0,
+            "allocs_op": 65.0
+          },
+          "BenchmarkUIFrame/instances": {
+            "ns_op": 2370747.0,
+            "bytes_op": 599297.0,
+            "allocs_op": 1261.0
+          },
+          "BenchmarkUIFrame/launch": {
+            "ns_op": 702698.0,
+            "bytes_op": 62018.0,
+            "allocs_op": 203.0
+          },
+          "BenchmarkUIFrame/logs": {
+            "ns_op": 1317874.0,
+            "bytes_op": 167912.0,
+            "allocs_op": 1372.0
+          },
+          "BenchmarkUIFrame/multiplayer": {
+            "ns_op": 825114.0,
+            "bytes_op": 128227.0,
+            "allocs_op": 142.0
+          },
+          "BenchmarkUIFrame/settings": {
+            "ns_op": 1015227.0,
+            "bytes_op": 138005.0,
+            "allocs_op": 235.0
+          },
+          "BenchmarkUIFrameUpdate/instances_search": {
+            "ns_op": 1165787.0,
+            "bytes_op": 57186.0,
+            "allocs_op": 141.0
+          },
+          "BenchmarkUIFrameUpdate/logs_filter": {
+            "ns_op": 2442545.0,
+            "bytes_op": 642070.0,
+            "allocs_op": 1163.0
+          },
+          "BenchmarkUIFrameUpdate/progress": {
+            "ns_op": 1101334.0,
+            "bytes_op": 62815.0,
+            "allocs_op": 203.0
+          }
+        }
+      }
+    ]
+  }
+}
