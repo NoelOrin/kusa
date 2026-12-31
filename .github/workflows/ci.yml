@@ -46,6 +46,68 @@ jobs:
       # E2E 渲染测试另由 E2E workflow 分片并行执行；go test 会编译全部包，无需 go build ./...。
       - run: go test -skip '^TestE2E' ./...
 
+  benchmark:
+    name: benchmark
+    timeout-minutes: 30
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Resolve reference branch
+        id: ref
+        shell: bash
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            echo "branch=${GITHUB_BASE_REF}" >> "$GITHUB_OUTPUT"
+          else
+            echo "branch=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Fetch benchmark history
+        shell: bash
+        run: bash scripts/benchmark-history.sh fetch benchmark-history.json
+      - name: Run benchmarks
+        shell: bash
+        run: bash scripts/benchmark-run.sh benchmark-raw.txt
+      - name: Compare benchmark results
+        shell: bash
+        env:
+          BENCH_BRANCH: ${{ steps.ref.outputs.branch }}
+        run: |
+          python3 scripts/benchmark-report.py report \
+            --raw benchmark-raw.txt \
+            --history benchmark-history.json \
+            --branch "${BENCH_BRANCH}" \
+            --commit "${GITHUB_SHA}" \
+            --run-id "${GITHUB_RUN_ID}" \
+            --result benchmark-result.json \
+            --markdown benchmark-report.md
+      - name: Publish benchmark summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f benchmark-report.md ]; then
+            cat benchmark-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: benchmark-result
+          path: |
+            benchmark-report.md
+            benchmark-result.json
+            benchmark-raw.txt
+          if-no-files-found: warn
+      # 只有分支推送（develop/release）才写入历史；PR 与手动触发只对比不落记录。
+      - name: Record benchmark history
+        if: github.event_name == 'push' && success()
+        shell: bash
+        run: bash scripts/benchmark-history.sh save benchmark-result.json
+
   # 交叉编译不依赖 lint/test，与检查并行跑以缩短关键路径。
   build:
     name: build ${{ matrix.goos }}/${{ matrix.goarch }}

@@ -126,6 +126,9 @@ func extractNative(n Native, destDir string) error {
 		}
 		return false
 	}
+	if nativeUpToDate(n.JarPath, r.File, destDir, excluded) {
+		return nil
+	}
 
 	for _, f := range r.File {
 		if f.FileInfo().IsDir() || excluded(f.Name) {
@@ -136,6 +139,33 @@ func extractNative(n Native, destDir string) error {
 		}
 	}
 	return nil
+}
+
+// nativeUpToDate 判断 destDir 里已解压的 native 是否齐全且不早于 jar。
+// 启动 preflight 每次都会走到解压，文件已是最新时跳过重写，避免重复的磁盘写入。
+func nativeUpToDate(jarPath string, files []*zip.File, destDir string, excluded func(string) bool) bool {
+	jarInfo, err := os.Stat(jarPath)
+	if err != nil {
+		return false
+	}
+	for _, f := range files {
+		if f.FileInfo().IsDir() || excluded(f.Name) {
+			continue
+		}
+		clean := filepath.Clean(f.Name)
+		if strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+			// 可疑条目交给 extractOne 拒绝，不在快速路径放过。
+			return false
+		}
+		info, err := os.Stat(filepath.Join(destDir, clean))
+		if err != nil || info.IsDir() || info.Size() != int64(f.UncompressedSize64) {
+			return false
+		}
+		if info.ModTime().Before(jarInfo.ModTime()) {
+			return false
+		}
+	}
+	return true
 }
 
 func extractOne(f *zip.File, destDir string) error {

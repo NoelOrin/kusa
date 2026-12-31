@@ -3,9 +3,63 @@ package ui
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 )
+
+// ensureCrashes 首次需要时异步加载持久化的崩溃摘要。
+func (s *State) ensureCrashes() {
+	if s.crashesLoaded || s.crashesLoading || s.Commands.ListCrashes == nil {
+		return
+	}
+	s.crashesLoading = true
+	var list []CrashView
+	s.spawn(func(ctx context.Context) error {
+		var err error
+		list, err = s.Commands.ListCrashes(ctx)
+		return err
+	}, func(err error) {
+		s.crashesLoading = false
+		if err != nil {
+			return
+		}
+		s.crashesLoaded = true
+		s.Crashes = mergeCrashes(s.Crashes, list)
+	})
+}
+
+// crashKey 标识一条崩溃摘要，用于合并本次会话收到的事件记录与磁盘加载的记录。
+type crashKey struct {
+	at       int64
+	instance string
+	reason   string
+}
+
+// mergeCrashes 合并已有崩溃摘要与磁盘加载的摘要：按记录去重，结果按时间升序。
+func mergeCrashes(current, loaded []CrashView) []CrashView {
+	if len(current) == 0 {
+		return loaded
+	}
+	seen := make(map[crashKey]bool, len(current)+len(loaded))
+	out := make([]CrashView, 0, len(current)+len(loaded))
+	add := func(crash CrashView) {
+		key := crashKey{crash.At, crash.Instance, crash.Reason}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, crash)
+	}
+	for _, crash := range loaded {
+		add(crash)
+	}
+	for _, crash := range current {
+		add(crash)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
+	return out
+}
 
 // crashRequestFromView 把崩溃快照转为复制/导出命令所需的请求。
 func crashRequestFromView(crash CrashView) CrashReportRequest {

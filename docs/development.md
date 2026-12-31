@@ -85,6 +85,26 @@ GOOS=windows go build ./...
 
 首次克隆后运行 `lefthook install` 安装钩子：pre-commit 会格式化暂存的 Go 文件并跑全仓 lint，失败即阻断提交；CI 同样执行 lint。
 
+## 性能基准
+
+`benchmark/` 只保留界面性能基准：通过 MyGo 无头软件渲染器（1280×720）逐帧渲染真实数据规模的界面快照，覆盖：
+
+- 整帧渲染 `BenchmarkUIFrame`：启动页、版本下载、社区搜索、实例列表（60 个实例）、实时日志（512 行）、设置页、联机页。
+- 状态变化重绘 `BenchmarkUIFrameUpdate`：下载/安装进度刷新、实例搜索输入、日志过滤输入。
+- 日志缓冲 `BenchmarkLogRing`：push / lines 快照读取。
+
+```bash
+go test -run '^$' -bench . -benchmem ./benchmark     # 本地直接跑
+bash scripts/benchmark-run.sh out.txt                # 正式参数：5 次采样、300ms
+python3 scripts/benchmark-report.py report --raw out.txt --history history.json \
+  --branch develop --result result.json --markdown report.md
+```
+
+- 每次对各基准的多次采样取中位数；参考数据为同分支 `benchmark-data` 分支 `history.json` 中最近三次记录，逐指标取中位数作为基线。
+- 超过基线阈值即阻断（退出码 1）：`ns/op` +30%，`B/op` 与 `allocs/op` +10%。
+- CI 的 `benchmark` job 在每个 PR / push 上运行并把报告写入 Step Summary 与 artifact；仅 `push` 到 `develop` / `release` 且通过时写回历史（`scripts/benchmark-history.sh`）。
+- Release workflow 同样运行基准检查（alpha 参考 `develop`，其余参考 `release`），失败阻断发布；结果表通过 `BENCHMARK_NOTES` 注入 `scripts/release-notes.sh` 生成的发布说明。
+
 ## 分支管理
 
 采用 `release` / `develop` 双分支：

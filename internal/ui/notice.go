@@ -97,7 +97,7 @@ func (s *State) flushToasts(c *ui.Context) {
 
 // noticeBody 绘制弹窗正文：级别图标 + 正文文字。
 func noticeBody(c *ui.Context, level NoticeLevel, body string) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	accent, glyph := level.tone(tk)
 	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
 		ui.Row(c).Height(21).AlignItems(ui.Center).Shrink(0).Children(func() {

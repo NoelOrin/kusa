@@ -25,11 +25,12 @@ func (a *App) cmdReinstallInstance(ctx context.Context, name string) (err error)
 	if err := a.guardInstanceNotRunning(name); err != nil {
 		return err
 	}
-	gameVersion := strings.TrimSpace(a.localGameVersion(name))
+	gameVersion, loaderID := a.instanceVersionInfo(name)
+	gameVersion = strings.TrimSpace(gameVersion)
 	if gameVersion == "" {
 		return fmt.Errorf("app: 无法确定实例 %q 的 Minecraft 版本", name)
 	}
-	loaderID := strings.TrimSpace(a.instanceLoaderID(ctx, name))
+	loaderID = strings.TrimSpace(loaderID)
 	spec := install.VersionSpec{VersionID: gameVersion, TargetID: name}
 	switch kind := loader.Kind(loaderID); kind {
 	case "", loader.Vanilla:

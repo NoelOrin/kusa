@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/secrets"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -169,7 +168,7 @@ func (s *State) viewCompSearch(c *ui.Context) {
 
 // compProjectRow 绘制资源行：图标、标题/简介/标签/统计，点击进入详情，右侧收藏按钮。
 func (s *State) compProjectRow(c *ui.Context, p CompProjectView) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 		row := ui.ButtonBase(c).Row().Grow(1).Basis(0).AlignItems(ui.Center).Gap(10).Padding(7, 9).Radius(12).Background(tk.FillTertiary).Cursor(ui.CursorPointer).Transition(motion.Fade)
 		if row.Hovered() {
@@ -210,7 +209,7 @@ func formatCompDate(seconds int64) string {
 
 // viewCompDetail 绘制资源详情页：顶部简介/操作、实例兼容筛选与文件列表。
 func (s *State) viewCompDetail(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	projectType := s.CompDetail.ProjectType
 	if projectType == "" {
 		if typ, ok := compProjectType(s.Page); ok {

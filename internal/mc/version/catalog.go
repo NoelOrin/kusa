@@ -36,6 +36,7 @@ type CatalogOptions struct {
 	PreferMojang   bool
 	DownloadSource string
 	Mirrors        []string // 额外镜像根地址（如 https://bmclapi2.bangbang93.com）
+	GameRoot       string   // 游戏根目录；为空表示不读取已安装的本地资源索引
 }
 
 // Summary 是清单目录中的单个版本条目。
@@ -60,6 +61,7 @@ type Catalog struct {
 	preferMojang   bool
 	downloadSource string
 	mirrors        []string
+	gameRoot       string
 
 	mu    sync.Mutex
 	list  ManifestList
@@ -77,6 +79,7 @@ func NewCatalog(opts CatalogOptions) (*Catalog, error) {
 		preferMojang:   opts.PreferMojang,
 		downloadSource: opts.DownloadSource,
 		mirrors:        append([]string{}, opts.Mirrors...),
+		gameRoot:       opts.GameRoot,
 	}, nil
 }
 
@@ -222,9 +225,16 @@ func (c *Catalog) Resolve(ctx context.Context, id string) (Manifest, error) {
 }
 
 // AssetIndex 按清单中的 assetIndex 拉取并校验资源索引。
+//
+// 已安装的本地索引（<游戏根>/assets/indexes/<id>.json）校验通过时直接复用，不联网；
+// 全部源失败时回退上次成功拉取的缓存副本。
 func (c *Catalog) AssetIndex(ctx context.Context, m Manifest) (AssetIndexData, error) {
 	if m.AssetIndex == nil || m.AssetIndex.URL == "" || m.AssetIndex.ID == "" {
 		return AssetIndexData{}, fmt.Errorf("version: 版本 %q 缺少资源索引信息: %w", m.ID, ErrNotFound)
+	}
+	want := m.AssetIndex.SHA1
+	if index, ok := loadAssetIndex(c.localAssetIndexPath(m.AssetIndex.ID), want); ok {
+		return index, nil
 	}
 	var (
 		lastErr     error
@@ -236,8 +246,8 @@ func (c *Catalog) AssetIndex(ctx context.Context, m Manifest) (AssetIndexData, e
 			lastErr = err
 			continue
 		}
-		if !sha1Matches(data, m.AssetIndex.SHA1) {
-			checksumErr = fmt.Errorf("%w: 资源索引 %q 期望 %s", dl.ErrChecksumMismatch, m.AssetIndex.ID, m.AssetIndex.SHA1)
+		if !sha1Matches(data, want) {
+			checksumErr = fmt.Errorf("%w: 资源索引 %q 期望 %s", dl.ErrChecksumMismatch, m.AssetIndex.ID, want)
 			lastErr = checksumErr
 			continue
 		}
@@ -245,6 +255,11 @@ func (c *Catalog) AssetIndex(ctx context.Context, m Manifest) (AssetIndexData, e
 		if err != nil {
 			return AssetIndexData{}, err
 		}
+		// 缓存只用于加速后续复用，写失败不影响本次结果。
+		_ = c.writeCache(assetIndexCacheName(m.AssetIndex.ID), data)
+		return index, nil
+	}
+	if index, ok := loadAssetIndex(c.cacheAssetIndexPath(m.AssetIndex.ID), want); ok {
 		return index, nil
 	}
 	if checksumErr != nil {
@@ -254,6 +269,42 @@ func (c *Catalog) AssetIndex(ctx context.Context, m Manifest) (AssetIndexData, e
 		lastErr = ErrNotFound
 	}
 	return AssetIndexData{}, fmt.Errorf("version: 获取资源索引 %q 失败: %w: %w", m.AssetIndex.ID, ErrNotFound, lastErr)
+}
+
+// localAssetIndexPath 返回已安装版本落盘的资源索引路径；未配置游戏根目录时为空。
+func (c *Catalog) localAssetIndexPath(id string) string {
+	if c.gameRoot == "" {
+		return ""
+	}
+	return filepath.Join(c.gameRoot, "assets", "indexes", id+".json")
+}
+
+// cacheAssetIndexPath 返回 Catalog 缓存目录中的资源索引副本路径。
+func (c *Catalog) cacheAssetIndexPath(id string) string {
+	if c.cacheDir == "" {
+		return ""
+	}
+	return filepath.Join(c.cacheDir, assetIndexCacheName(id))
+}
+
+func assetIndexCacheName(id string) string {
+	return "asset-index-" + cacheFileName(id) + ".json"
+}
+
+// loadAssetIndex 读取并校验本地资源索引；摘要不符或解析失败视为未命中。
+func loadAssetIndex(path, wantSHA1 string) (AssetIndexData, bool) {
+	if path == "" {
+		return AssetIndexData{}, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !sha1Matches(data, wantSHA1) {
+		return AssetIndexData{}, false
+	}
+	index, err := ParseAssetIndex(data)
+	if err != nil {
+		return AssetIndexData{}, false
+	}
+	return index, true
 }
 
 // manifestListURLs 用 sources.For 生成清单目录候选地址。

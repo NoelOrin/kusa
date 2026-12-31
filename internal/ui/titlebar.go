@@ -3,7 +3,6 @@ package ui
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/motion"
 )
@@ -14,7 +13,7 @@ import (
 // 窗口使用隐藏标题栏（mygo.WindowOptions.TitleBarStyle）：macOS 信号灯与 Windows/Linux
 // 窗口按钮由系统按原生样式绘制在视图之上，c.TitleBar() 给出它们占用的左右空间，全屏时为零。
 func (s *State) viewTitleBar(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	bar := c.TitleBar()
 	// 内容让开系统控件；无控件（全屏或无按钮的桌面）时退回默认左留白。
 	left := max(bar.Left+titleBarControlsGap, titleBarPadLeft)

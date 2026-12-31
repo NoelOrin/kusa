@@ -4,14 +4,13 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo/ui"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 )
 
 // viewTasks 绘制任务管理页：下载速度、活动连接与任务列表。
 func (s *State) viewTasks(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	uiCard(c, s.tr(i18n.TasksSpeedTitle), func() {
 		s.detailRow(c, i18n.TasksSpeed, formatBytes(s.Tasks.SpeedBPS)+"/s")
 		s.detailRow(c, i18n.TasksConnections, fmt.Sprintf("%d", s.Tasks.ActiveConnections))

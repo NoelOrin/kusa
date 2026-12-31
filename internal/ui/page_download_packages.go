@@ -4,12 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 	"github.com/NoelOrin/kusa/internal/ui/motion"
@@ -203,7 +201,7 @@ func (s *State) packageLoadingCard(c *ui.Context, loadingKey, errorKey i18n.Key,
 
 // packageGroupHeader 绘制可折叠分组标题行。
 func (s *State) packageGroupHeader(c *ui.Context, title string, open bool, toggle func()) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	header := ui.ButtonBase(c).Row().FillWidth().AlignItems(ui.Center).Gap(8).Padding(4, 4).Radius(10).Cursor(ui.CursorPointer)
 	if header.Hovered() {
 		header = header.Background(tk.FillSecondary)
@@ -223,7 +221,7 @@ func (s *State) packageGroupHeader(c *ui.Context, title string, open bool, toggl
 
 // packageVersionRow 绘制 Minecraft 安装包版本行：点击主区域另存版本，右侧按钮下载服务端与查看更新日志。
 func (s *State) packageVersionRow(c *ui.Context, v VersionOptionView, info string, icon *ui.SVG) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 		row := ui.ButtonBase(c).Row().Grow(1).Basis(0).AlignItems(ui.Center).Gap(10).Padding(6, 8).Radius(10).Cursor(ui.CursorPointer).Transition(motion.Fade)
 		if row.Hovered() {
@@ -280,15 +278,7 @@ func (s *State) viewLoaderPackagePage(c *ui.Context) {
 		s.packageLoadingCard(c, i18n.DownloadVersionsLoading, i18n.DownloadVersionsError, s.VersionsErr, func() { s.retryMinecraftVersions() })
 		return
 	}
-	var gameVersions []VersionOptionView
-	for _, v := range s.MinecraftVersions {
-		if loaderApplicable(loaderID, v.ID) {
-			gameVersions = append(gameVersions, v)
-		}
-	}
-	sort.SliceStable(gameVersions, func(i, j int) bool {
-		return versionTime(gameVersions[i].ReleaseTime).After(versionTime(gameVersions[j].ReleaseTime))
-	})
+	gameVersions := s.loaderGameVersions(loaderID)
 	if len(gameVersions) == 0 {
 		uiCard(c, s.tr(i18n.DownloadNoAvailableVersion), func() { uiHint(c, s.tr(i18n.DownloadLoaderUnsupported)) })
 		return
@@ -344,7 +334,7 @@ func (s *State) viewLoaderPackagePage(c *ui.Context) {
 
 // packageVersionList 绘制指定加载器的安装器版本列表及加载/错误状态。
 func (s *State) packageVersionList(c *ui.Context, loaderID, gameVersion string) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	key := loaderID + "@" + gameVersion
 	switch {
 	case s.packageVersionsLoading && s.packageVersionsKey == key:

@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/secrets"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -15,7 +14,7 @@ import (
 
 // viewAccounts 绘制账号管理页：账号列表、切换/注销与登录表单。
 func (s *State) viewAccounts(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	if !s.accountsLoaded && !s.accountsLoading && s.Commands.ListAccounts != nil {
 		s.loadAccounts()
 	}
@@ -116,7 +115,7 @@ func (s *State) viewAccounts(c *ui.Context) {
 				uiLabel(c, s.tr(i18n.AccountSkinPreview))
 				img := s.skinPreviewImage
 				showImg := img != nil && s.skinPreviewFor == account.ID
-				tk := lobetheme.TokensOf(c)
+				tk := tokens(c)
 				ui.Box(c).Size(skinPreviewW, skinPreviewH).Shrink(0).Radius(12).Clip().Draw(func(p *ui.Painter, r ui.Rect) {
 					p.Fill(r, tk.PrimaryFillQuaternary, 12)
 					var src image.Image

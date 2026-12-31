@@ -297,3 +297,67 @@ func TestCatalogFetchMissingID(t *testing.T) {
 		t.Fatalf("缺版本应返回 ErrNotFound, got %v", err)
 	}
 }
+
+// stubFetcher 按地址返回预设内容并统计调用次数，用于离线与缓存命中场景。
+type stubFetcher struct {
+	calls int
+	data  []byte
+	err   error
+}
+
+func (f *stubFetcher) Fetch(_ context.Context, url string) ([]byte, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.data, nil
+}
+
+func TestCatalogAssetIndexReusesLocalFileAndCache(t *testing.T) {
+	indexBody := []byte(`{"id":"5","objects":{"minecraft/sounds.ogg":{"hash":"abcdef","size":12}}}`)
+	m := Manifest{ID: "1.20.4", Assets: "5", AssetIndex: &AssetIndex{
+		ID: "5", URL: "https://piston-meta.mojang.com/assets/5.json", SHA1: sha1Hex(indexBody),
+	}}
+	gameRoot := t.TempDir()
+	cacheDir := t.TempDir()
+	fetcher := &stubFetcher{data: indexBody}
+	ctx := context.Background()
+	c, err := NewCatalog(CatalogOptions{Fetcher: fetcher, CacheDir: cacheDir, GameRoot: gameRoot, PreferMojang: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 已安装的 assets/indexes/<id>.json 校验通过时不再联网。
+	localPath := filepath.Join(gameRoot, "assets", "indexes", "5.json")
+	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localPath, indexBody, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	index, err := c.AssetIndex(ctx, m)
+	if err != nil || len(index.Objects) != 1 || fetcher.calls != 0 {
+		t.Fatalf("本地资源索引未命中: index=%+v calls=%d err=%v", index, fetcher.calls, err)
+	}
+
+	// 本地文件缺失时回退 Catalog 磁盘缓存；网络不可用也能拿到索引，并落盘缓存供后续复用。
+	if err := os.Remove(localPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AssetIndex(ctx, m); err != nil || fetcher.calls != 1 {
+		t.Fatalf("首次联网获取失败: calls=%d err=%v", fetcher.calls, err)
+	}
+	fetcher.err = errors.New("offline")
+	callsBefore := fetcher.calls
+	if index, err := c.AssetIndex(ctx, m); err != nil || len(index.Objects) != 1 || fetcher.calls <= callsBefore {
+		t.Fatalf("缓存回退失败: index=%+v calls=%d err=%v", index, fetcher.calls, err)
+	}
+
+	// 缓存内容与清单摘要不符时不能命中，需要重新联网。
+	if err := os.WriteFile(filepath.Join(cacheDir, assetIndexCacheName("5")), []byte(`{"id":"5","objects":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AssetIndex(ctx, m); err == nil {
+		t.Fatal("损坏缓存不应命中")
+	}
+}

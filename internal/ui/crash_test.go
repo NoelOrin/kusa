@@ -126,3 +126,27 @@ func TestCrashDialogQuickActionsCopyAndExport(t *testing.T) {
 		t.Fatalf("取消会话不应产生崩溃记录或弹窗: crashes=%+v confirm=%+v", s.Crashes, s.confirm)
 	}
 }
+
+func TestEnsureCrashesLoadsOnceAndMergesEvents(t *testing.T) {
+	s := testState(PageCrash)
+	calls := 0
+	s.Commands.ListCrashes = func(ctx context.Context) ([]CrashView, error) {
+		calls++
+		return []CrashView{
+			{At: 1, Instance: "old", Reason: "legacy"},
+			{At: 2, Instance: "live", Reason: "boom"},
+		}, nil
+	}
+	// 崩溃事件先到达：与磁盘记录重复的那条应去重。
+	s.Crashes = []CrashView{{At: 2, Instance: "live", Reason: "boom"}}
+	s.ensureCrashes()
+	s.ensureCrashes()
+	waitUI(t, s, func() bool { return s.crashesLoaded })
+	s.ensureCrashes()
+	if calls != 1 {
+		t.Fatalf("ListCrashes calls = %d, want 1", calls)
+	}
+	if len(s.Crashes) != 2 || s.Crashes[0].Instance != "old" || s.Crashes[1].Instance != "live" {
+		t.Fatalf("Crashes = %+v", s.Crashes)
+	}
+}

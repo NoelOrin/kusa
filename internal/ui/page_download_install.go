@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -11,7 +10,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/mc/instance"
 	"github.com/NoelOrin/kusa/internal/mc/version"
@@ -87,7 +85,7 @@ func (s *State) viewInstallSelect(c *ui.Context) {
 		category := category
 		open := s.installOpenCategory == string(category)
 		uiCard(c, "", func() {
-			tk := lobetheme.TokensOf(c)
+			tk := tokens(c)
 			header := ui.ButtonBase(c).Row().FillWidth().AlignItems(ui.Center).Gap(8).Padding(4, 4).Radius(10).Cursor(ui.CursorPointer)
 			if header.Hovered() {
 				header = header.Background(tk.FillSecondary)
@@ -148,22 +146,6 @@ func (s *State) latestVersions(byCategory map[version.Category][]VersionOptionVi
 	return out
 }
 
-// installVersionsByCategory 按发布时间倒序给版本分组。
-func (s *State) installVersionsByCategory() map[version.Category][]VersionOptionView {
-	byCategory := make(map[version.Category][]VersionOptionView)
-	for _, v := range s.MinecraftVersions {
-		category := version.Classify(version.Summary{ID: v.ID, Type: v.Type, ReleaseTime: v.ReleaseTime})
-		byCategory[category] = append(byCategory[category], v)
-	}
-	for category := range byCategory {
-		items := byCategory[category]
-		sort.SliceStable(items, func(i, j int) bool {
-			return versionTime(items[i].ReleaseTime).After(versionTime(items[j].ReleaseTime))
-		})
-	}
-	return byCategory
-}
-
 // versionCategoryLabelKey 返回分类的界面文案 key。
 func versionCategoryLabelKey(category version.Category) i18n.Key {
 	switch category {
@@ -215,7 +197,7 @@ func versionIcon(v VersionOptionView) *ui.SVG {
 
 // minecraftVersionRow 绘制一行游戏版本：左侧图标、版本号与说明，整行可点击。
 func (s *State) minecraftVersionRow(c *ui.Context, v VersionOptionView, info string, icon *ui.SVG, onSelect func()) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	b := ui.ButtonBase(c).Row().FillWidth().AlignItems(ui.Center).Gap(10).Padding(6, 8).Radius(10).Cursor(ui.CursorPointer).Transition(motion.Fade)
 	if b.Hovered() {
 		b = b.Background(tk.FillSecondary)
@@ -236,7 +218,7 @@ func (s *State) minecraftVersionRow(c *ui.Context, v VersionOptionView, info str
 
 // versionBadge 绘制版本行首的浅底圆角图标块。
 func (s *State) versionBadge(c *ui.Context, icon *ui.SVG) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Row(c).Size(30, 30).Radius(9).Background(tk.PrimaryFillTertiary).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
 		ui.Icon(c, icon).FontSize(15).TextColor(tk.Primary)
 	})
@@ -372,7 +354,7 @@ func (s *State) uniqueInstallName(base string) string {
 
 // viewInstallConfig 绘制安装配置阶段：实例信息、加载器/附加项卡片、兼容提示与开始下载。
 func (s *State) viewInstallConfig(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	if s.Download.InstanceName != s.installAutoName {
 		s.installNameEdited = true
 	}
@@ -545,7 +527,7 @@ func installWarningKey(code string) i18n.Key {
 
 // installLoaderCard 绘制一张加载器卡片：点击展开版本列表，选中版本后收起。
 func (s *State) installLoaderCard(c *ui.Context, opt installLoaderOption) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	selectedValue, selected := s.installLoaderSelected(opt.kind)
 	open := s.installLoaderOpen == opt.kind && s.installAddonOpen == ""
 	ui.Column(c).FillWidth().Background(tk.FillTertiary).Border(1, tk.BorderSecondary).Radius(14).Padding(4, 8).Gap(2).Children(func() {
@@ -608,7 +590,7 @@ func (s *State) installLoaderSelected(kind string) (string, bool) {
 
 // installLoaderBody 绘制展开的加载器版本列表及加载/错误状态。
 func (s *State) installLoaderBody(c *ui.Context, opt installLoaderOption) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	s.ensureLoaderVersions()
 	key := s.loaderVersionsKey()
 	ui.Column(c).FillWidth().Padding(2, 6).Gap(4).Children(func() {
@@ -659,7 +641,7 @@ func addonLabelKey(kind string) i18n.Key {
 
 // installAddonCard 绘制附加组件卡片：默认自动选最新兼容版，可展开自选或清除。
 func (s *State) installAddonCard(c *ui.Context, kind string) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	disabled := s.Download.AddonOff[kind]
 	fileID := s.Download.AddonFiles[kind]
 	selected := !disabled
@@ -710,7 +692,7 @@ func (s *State) installAddonCard(c *ui.Context, kind string) {
 
 // installAddonBody 绘制附加组件可选文件列表及加载/错误状态。
 func (s *State) installAddonBody(c *ui.Context, kind string) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	s.ensureAddonFiles()
 	key := s.addonFilesKeyFor(kind)
 	ui.Column(c).FillWidth().Padding(2, 6).Gap(4).Children(func() {

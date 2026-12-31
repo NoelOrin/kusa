@@ -5,7 +5,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 	"github.com/NoelOrin/kusa/internal/ui/motion"
@@ -66,16 +65,8 @@ func (s *State) viewDownload(c *ui.Context) {
 // gameVersionControl 绘制游戏版本下拉与手输兜底，并显示加载/错误状态。
 func (s *State) gameVersionControl(c *ui.Context, selected *string) {
 	if len(s.MinecraftVersions) > 0 {
-		options := make([]field.SelectOption, 0, len(s.MinecraftVersions))
-		for _, v := range s.MinecraftVersions {
-			label := v.ID
-			if v.Type != "" {
-				label += " · " + v.Type
-			}
-			options = append(options, field.SelectOption{Value: v.ID, Label: label})
-		}
 		field.Select(c, selected, field.SelectProps{
-			Variant: field.InputFilled, Placeholder: s.tr(i18n.DownloadVersionPlaceholder), Options: options,
+			Variant: field.InputFilled, Placeholder: s.tr(i18n.DownloadVersionPlaceholder), Options: s.versionSelectOptions(),
 		})
 	}
 	field.Input(c, selected, field.InputProps{Variant: field.InputFilled,
@@ -103,7 +94,7 @@ func (s *State) listStatusHint(c *ui.Context, loading bool, errMsg string, loadi
 
 // uiProgressBar 绘制 4px 高的主题色进度条。
 func uiProgressBar(c *ui.Context, percent float32) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	if percent < 0 {
 		percent = 0
 	}

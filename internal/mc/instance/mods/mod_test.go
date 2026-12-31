@@ -74,7 +74,7 @@ func TestParseFabricModJSONWithJarInJar(t *testing.T) {
 	if info.Loader != ModLoaderFabric || info.MCVersion != "~1.20.1" {
 		t.Fatalf("loader/mcversion 错误: %+v", info)
 	}
-	if info.Disabled || info.FileName != "example.jar" || len(info.SHA256) != 64 {
+	if info.Disabled || info.FileName != "example.jar" || info.JarPath != path {
 		t.Fatalf("文件属性错误: %+v", info)
 	}
 	if d, ok := hasDep(info.Dependencies, "fabricloader"); !ok || !d.Required {

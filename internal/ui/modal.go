@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/platform"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -91,7 +90,7 @@ func (s *State) viewConfirm(c *ui.Context) {
 		s.confirm = nil
 		return
 	}
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	confirmed := false
 	ok := feedback.Modal(c, &s.confirmOpen, feedback.ModalProps{
 		Title:      d.Title,

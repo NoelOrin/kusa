@@ -6,7 +6,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/choice"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/mc/memory"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -45,7 +44,7 @@ func memorySliderMaxMB(totalBytes uint64, current float64) float64 {
 // memorySlider 绘制最大堆内存（-Xmx）滑块：上方显示标签与当前 MB 值，
 // 下方标注量程两端，拖动或键盘方向键实时写回 *value。
 func (s *State) memorySlider(c *ui.Context, labelKey i18n.Key, value *float64) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	hi := memorySliderMaxMB(s.SystemMemory.TotalBytes, *value)
 	label := s.tr(labelKey)
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
@@ -68,7 +67,7 @@ func (s *State) memorySlider(c *ui.Context, labelKey i18n.Key, value *float64) {
 // memorySummaryBox 在浅底信息块中汇总系统内存、当前预览分配与自动算法明细，
 // 供全局设置与实例设置共用，保证两处内存预览的信息层级一致。
 func (s *State) memorySummaryBox(c *ui.Context, previewText string, res memory.Resolution) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Column(c).FillWidth().Gap(3).Padding(9, 11, 9, 11).Radius(12).Background(tk.FillTertiary).Children(func() {
 		if system := s.memorySystemText(res.Auto); system != "" {
 			uiValue(c, system)

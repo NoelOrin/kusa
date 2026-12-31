@@ -34,7 +34,7 @@ func (s *State) themeFlash(c *ui.Context) {
 	if !s.themeFlashActive {
 		return
 	}
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	block := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().PassThrough()
 	// 键随运行编号变化：每次切换都新建关键帧序列，从满窗旧主色的进度 0 重播。
 	progress := block.Keyframes(themeFlashKey(s.themeRun), motion.ThemeFlash(), ui.KeyframeOptions{Run: s.themeRun})

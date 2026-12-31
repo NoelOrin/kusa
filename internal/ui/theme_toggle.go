@@ -5,7 +5,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/theme"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -28,7 +27,7 @@ func (s *State) toggleThemeMode() {
 
 // sidebarThemeToggle 绘制侧栏左下角常驻的明暗切换按钮：浅色时月亮+“暗色”，暗色时太阳+“浅色”。
 func (s *State) sidebarThemeToggle(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	dark := s.Theme != nil && s.Theme.Mode() == theme.ModeDark
 	icon, label := lucide.Moon(), i18n.ThemeToggleDark
 	if dark {

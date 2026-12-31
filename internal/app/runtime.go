@@ -95,6 +95,7 @@ func (a *App) wire(ctx context.Context) error {
 	d.Client = client
 	d.Log = a.Log
 	d.PreferMojang = cfg.PreferMojang
+	d.VerifyCachePath = filepath.Join(a.CacheDir, "verify-cache.json")
 	maxConns := cfg.MaxConnections
 	if maxConns <= 0 {
 		maxConns = 64
@@ -109,6 +110,7 @@ func (a *App) wire(ctx context.Context) error {
 		PreferMojang:   cfg.PreferMojang,
 		DownloadSource: versionSourceFor(cfg),
 		Mirrors:        cfg.DownloadMirrors,
+		GameRoot:       a.Root,
 	})
 	if err != nil {
 		return fmt.Errorf("app: 构造版本目录失败: %w", err)
@@ -186,7 +188,6 @@ func (a *App) wire(ctx context.Context) error {
 	a.subscribeEvents()
 	_ = a.refreshInstances(ctx)
 	a.refreshServers(ctx)
-	a.loadCrashes()
 	a.recoverPendingInstalls()
 
 	if a.checker.ShouldAutoCheck() {
@@ -319,14 +320,11 @@ func (a *App) writeCrash(instanceName, reason, logPath, crashReportPath string, 
 	}
 }
 
-// loadCrashes 读取 logs/crash-*.json 并填充 UI 的崩溃快照。
-func (a *App) loadCrashes() {
-	if a.UI == nil {
-		return
-	}
+// readCrashes 读取 logs/crash-*.json，补全早期未记录 Cause 的崩溃摘要，按时间升序返回。
+func (a *App) readCrashes() []ui.CrashView {
 	matches, err := filepath.Glob(filepath.Join(a.LogsDir, "crash-*.json"))
 	if err != nil {
-		return
+		return nil
 	}
 	crashes := make([]ui.CrashView, 0, len(matches))
 	for _, path := range matches {
@@ -353,7 +351,13 @@ func (a *App) loadCrashes() {
 		}
 	}
 	sort.Slice(crashes, func(i, j int) bool { return crashes[i].At < crashes[j].At })
-	a.UI.Crashes = crashes
+	return crashes
+}
+
+// cmdListCrashes 供 UI 崩溃页按需读取持久化的崩溃摘要。
+func (a *App) cmdListCrashes(ctx context.Context) ([]ui.CrashView, error) {
+	_ = ctx
+	return a.readCrashes(), nil
 }
 
 // diagnoseLogFile 用 launch/analysis 重新解析会话日志，供早期未记录 Cause 的崩溃摘要补全详情。
@@ -465,8 +469,7 @@ func (a *App) refreshInstances(ctx context.Context) error {
 			}
 		}
 		layout := instance.LayoutFor(a.Root, dir, inst.Isolated)
-		gameVersion := a.localGameVersion(inst.Name)
-		loaderID := a.instanceLoaderID(ctx, inst.Name)
+		gameVersion, loaderID := a.instanceVersionInfo(inst.Name)
 		modKind := modKindForVersion(gameVersion)
 		switch loaderID {
 		case "optifine":
@@ -655,6 +658,9 @@ func (a *App) Close() error {
 	}
 	a.updateWG.Wait()
 	a.sessionWG.Wait()
+	if d := a.downloader; d != nil {
+		d.FlushVerifyCache()
+	}
 
 	var errs []error
 	if st != nil {

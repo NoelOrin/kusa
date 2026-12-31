@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 )
@@ -132,7 +131,7 @@ func (s *State) toggleHiddenPage(p Page) {
 
 // viewHiddenPagesSettings 绘制隐藏页面选择卡片。
 func (s *State) viewHiddenPagesSettings(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	uiHint(c, s.tr(i18n.SettingsHiddenPagesHint))
 	ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
 		for _, p := range Pages() {
@@ -164,26 +163,47 @@ func (s *State) attachMenu(c *ui.Context, target ui.Element, items []overlay.Men
 	}
 }
 
+// windowShortcut 是一条预构建的窗口快捷键；闭包只创建一次，由 MyGo 每帧重新挂载。
+type windowShortcut struct {
+	mods ui.Modifiers
+	key  ui.Key
+	run  func()
+}
+
+// initShortcuts 为指定窗口上下文构建快捷键闭包；Context 是窗口级稳定对象，同一窗口只构建一次。
+func (s *State) initShortcuts(c *ui.Context) {
+	if s.shortcutCtx == c && s.shortcuts != nil {
+		return
+	}
+	s.shortcutCtx = c
+	s.shortcuts = []windowShortcut{
+		{ui.Cmd, ui.Key1, func() { s.SelectTab(TabLaunch) }},
+		{ui.Cmd, ui.Key2, func() { s.SelectTab(TabDownload) }},
+		{ui.Cmd, ui.Key3, func() { s.SelectTab(TabMultiplayer) }},
+		{ui.Cmd, ui.Key4, func() { s.SelectTab(TabSetup) }},
+		{ui.Cmd, ui.KeyComma, func() { s.Select(PageSetupLaunch) }},
+		{ui.Cmd, ui.KeyL, func() { s.Select(PageLogs) }},
+		{ui.Cmd, ui.KeyR, func() { s.refreshInstancesFromCommand() }},
+		{0, ui.KeyF12, func() {
+			s.revealHidden = !s.revealHidden
+			c.Invalidate()
+		}},
+		{0, ui.KeyEscape, func() {
+			if s.confirm != nil {
+				s.confirmCancel()
+				return
+			}
+			s.Back()
+		}},
+	}
+}
+
 // registerShortcuts 注册窗口级快捷键（每帧重建，由 MyGo 管理生命周期）。
 func (s *State) registerShortcuts(c *ui.Context) {
-	c.OnWindowShortcut(ui.Cmd, ui.Key1, func() { s.SelectTab(TabLaunch) })
-	c.OnWindowShortcut(ui.Cmd, ui.Key2, func() { s.SelectTab(TabDownload) })
-	c.OnWindowShortcut(ui.Cmd, ui.Key3, func() { s.SelectTab(TabMultiplayer) })
-	c.OnWindowShortcut(ui.Cmd, ui.Key4, func() { s.SelectTab(TabSetup) })
-	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() { s.Select(PageSetupLaunch) })
-	c.OnWindowShortcut(ui.Cmd, ui.KeyL, func() { s.Select(PageLogs) })
-	c.OnWindowShortcut(ui.Cmd, ui.KeyR, func() { s.refreshInstancesFromCommand() })
-	c.OnWindowShortcut(0, ui.KeyF12, func() {
-		s.revealHidden = !s.revealHidden
-		c.Invalidate()
-	})
-	c.OnWindowShortcut(0, ui.KeyEscape, func() {
-		if s.confirm != nil {
-			s.confirmCancel()
-			return
-		}
-		s.Back()
-	})
+	s.initShortcuts(c)
+	for _, shortcut := range s.shortcuts {
+		c.OnWindowShortcut(shortcut.mods, shortcut.key, shortcut.run)
+	}
 }
 
 // refreshInstancesFromCommand 通过命令刷新实例列表快照。

@@ -144,3 +144,30 @@ func TestLaunchPreflightCompletesMissingClientJar(t *testing.T) {
 		t.Fatalf("客户端 jar 未补齐: %q err=%v", got, err)
 	}
 }
+
+func TestLaunchPreflightReusesLocalAssetIndexOffline(t *testing.T) {
+	indexBody := []byte(`{"id":"5","objects":{}}`)
+	sum := sha1.Sum(indexBody)
+	a, _ := newTestApp(t)
+	if err := a.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	installFakeJavaForLaunchTest(t, a)
+	if err := a.cmdCreateInstance(context.Background(), "offline-index", "1.20.4"); err != nil {
+		t.Fatal(err)
+	}
+	writeMinimalInstanceManifest(t, a, "offline-index", version.Manifest{
+		AssetIndex: &version.AssetIndex{ID: "5", URL: "http://127.0.0.1:1/assets/5.json", SHA1: hex.EncodeToString(sum[:])},
+	})
+	// 已安装的资源索引落盘；清单里的远程地址不可达，启动准备必须复用本地副本而不联网。
+	local := filepath.Join(a.Root, "assets", "indexes", "5.json")
+	if err := os.MkdirAll(filepath.Dir(local), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, indexBody, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.cmdLaunch(context.Background(), "offline-index"); err != nil {
+		t.Fatalf("本地存在资源索引时启动准备不应联网: %v", err)
+	}
+}

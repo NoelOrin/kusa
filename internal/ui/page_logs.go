@@ -6,19 +6,19 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 )
 
 // viewLogs 绘制实时日志辅助页。
 func (s *State) viewLogs(c *ui.Context) {
+	s.ensureCrashes()
 	s.viewLogContent(c)
 }
 
 // viewLogContent 绘制日志内容，供「实时日志」与设置里的「查看日志」共用。
 func (s *State) viewLogContent(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	title := i18n.NavLogs
 	if s.Page == PageSetupLog {
 		title = i18n.SetupLogTitle

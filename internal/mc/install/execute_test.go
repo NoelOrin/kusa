@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/NoelOrin/kusa/internal/mc/version"
 	dl "github.com/NoelOrin/kusa/internal/net"
@@ -135,5 +136,48 @@ func TestBuildProducesPlanWithClientAndLibraries(t *testing.T) {
 	}
 	if len(plan.Tasks) != 2 {
 		t.Fatalf("任务数 = %d, want 2", len(plan.Tasks))
+	}
+}
+
+func TestExecuteSkipsRewritingUpToDateNatives(t *testing.T) {
+	jar := makeZip(t, map[string]string{"libfoo.dylib": "native-bytes"})
+	dir := t.TempDir()
+	jarPath := filepath.Join(dir, "natives.jar")
+	if err := os.WriteFile(jarPath, jar, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	destDir := filepath.Join(dir, "natives")
+	if err := extractNative(Native{JarPath: jarPath}, destDir); err != nil {
+		t.Fatal(err)
+	}
+	extracted := filepath.Join(destDir, "libfoo.dylib")
+
+	// 已解压文件与 jar 条目大小一致且不早于 jar：再次解压应跳过，不重写磁盘。
+	if err := os.WriteFile(extracted, []byte("other-bytes!"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(extracted, future, future); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractNative(Native{JarPath: jarPath}, destDir); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(extracted)
+	if err != nil || string(body) != "other-bytes!" {
+		t.Fatalf("已是最新的 native 不应被重写: %q err=%v", body, err)
+	}
+
+	// 已解压文件早于 jar（jar 被替换或重新下载）时应重新解压覆盖。
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(extracted, past, past); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractNative(Native{JarPath: jarPath}, destDir); err != nil {
+		t.Fatal(err)
+	}
+	body, err = os.ReadFile(extracted)
+	if err != nil || string(body) != "native-bytes" {
+		t.Fatalf("过期的 native 应重新解压: %q err=%v", body, err)
 	}
 }

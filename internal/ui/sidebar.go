@@ -6,7 +6,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/layout"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 	"github.com/NoelOrin/kusa/internal/ui/motion"
@@ -14,7 +13,7 @@ import (
 
 // viewSidebar 绘制左侧索引侧栏：顶部是常驻的主题色启动卡，其下是编号主标签与子页目录。
 func (s *State) viewSidebar(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Column(c).Width(sidebarWidth).Background(tint(tk.Primary, 0.04)).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Fill(ui.Rect{X: r.X + r.W - 1, Y: r.Y, W: 1, H: r.H}, tint(tk.Primary, 0.16), 0)
@@ -70,7 +69,7 @@ func (s *State) sidebarTabs(c *ui.Context) {
 			break
 		}
 	}
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	sub := tabHasSubpages(s.railTab())
 	ui.Column(c).FillWidth().Padding(0, 10, 0, 10).Children(func() {
 		tabs := ui.Column(c).FillWidth()
@@ -105,7 +104,7 @@ func (s *State) sidebarTabs(c *ui.Context) {
 // sidebarTabRow 绘制 01–05 编号主标签行；当前标签用主题底色文字，背景由滑动胶囊绘制。
 // 返回该行当前是否被悬停，供父级决定下一帧的放大目标。
 func (s *State) sidebarTabRow(c *ui.Context, tab Tab, label i18n.Key, index int, height float32) bool {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	active := s.railTab() == tab
 	b := ui.ButtonBase(c).Row().FillWidth().Height(height).Padding(0, 11, 0, 11).Gap(9).
 		Radius(10).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).Transition(motion.Fade)
@@ -140,7 +139,7 @@ func (s *State) sidebarTabRow(c *ui.Context, tab Tab, label i18n.Key, index int,
 
 // sidebarSubpages 绘制当前主标签下的分组子页目录。
 func (s *State) sidebarSubpages(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Column(c).Key(s.railTab()).FillWidth().Transition(motion.Subpage).Padding(0, 10, 0, 10).Children(func() {
 		for _, group := range navGroups(s.railTab()) {
 			visible := make([]Page, 0, len(group.pages))
@@ -165,7 +164,7 @@ func (s *State) sidebarSubpages(c *ui.Context) {
 
 // sidebarSubRow 绘制一行子页目录；当前子页用主色文字与前导圆点标出。
 func (s *State) sidebarSubRow(c *ui.Context, p Page) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	active := s.Page == p
 	b := ui.ButtonBase(c).Row().FillWidth().Height(24).Padding(0, 10, 0, 15).Gap(7).
 		Radius(8).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer)
@@ -195,7 +194,7 @@ func (s *State) sidebarSubRow(c *ui.Context, p Page) {
 
 // sidebarFooter 绘制侧栏底部：左下角常驻明暗切换按钮，右侧是版本号。
 func (s *State) sidebarFooter(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Padding(9, 18, 11, 18).Children(func() {
 		s.sidebarThemeToggle(c)
 		ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {

@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/field"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/mc/memory"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -216,7 +215,7 @@ func (s *State) viewImportExportSettings(c *ui.Context) {
 
 // viewAboutExtra 绘制关于页的项目链接与运行环境卡片。
 func (s *State) viewAboutExtra(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	uiCard(c, s.tr(i18n.AboutLinksTitle), func() {
 		links := []struct {
 			label i18n.Key
@@ -251,7 +250,7 @@ func (s *State) viewAboutExtra(c *ui.Context) {
 
 // viewFeedbackExt 绘制反馈页：提交入口与 GitHub issues 列表。
 func (s *State) viewSetupFeedbackExt(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	s.loadFeedback(false)
 	uiCard(c, s.tr(i18n.SetupFeedbackTitle), func() {
 		uiValue(c, s.tr(i18n.SetupFeedbackBody))

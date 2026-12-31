@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 	"github.com/NoelOrin/kusa/internal/ui/motion"
@@ -120,7 +119,7 @@ func (s *State) launchStageLabel(stage string) string {
 
 // viewLaunchAccountCard 绘制启动页顶部账号/角色/皮肤与启动状态卡。
 func (s *State) viewLaunchAccountCard(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	acc, found := s.accountByID(s.ActiveAccountID)
 	if !found && len(s.Accounts) > 0 {
 		acc, found = s.Accounts[0], true
@@ -175,7 +174,7 @@ func (s *State) viewLaunchAccountCard(c *ui.Context) {
 
 // viewLaunchContinueCard 绘制「继续游戏」卡片。
 func (s *State) viewLaunchContinueCard(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	inst, ok := s.selectedInstanceView()
 	if !ok {
 		return
@@ -235,7 +234,7 @@ func (s *State) viewLaunchRecentCard(c *ui.Context) {
 
 // viewLaunchAnnouncementCard 绘制墨色公告卡。
 func (s *State) viewLaunchAnnouncementCard(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	uiCardInk(c, s.tr(i18n.HomeAnnouncement), func() {
 		ui.Text(c, s.announcementText()).FontSize(11.5).
 			TextColor(tint(tk.BgBase, 0.72)).LineHeight(1.7)
@@ -293,7 +292,7 @@ func (s *State) viewLaunchLogsCard(c *ui.Context) {
 		ui.Column(c).Gap(2).Children(func() {
 			for _, line := range lines {
 				ui.Text(c, fmt.Sprintf("%d  %s", line.Seq, line.Line)).FontSize(12).
-					TextColor(lobetheme.TokensOf(c).TextSecondary).SingleLine()
+					TextColor(tokens(c).TextSecondary).SingleLine()
 			}
 		})
 		link := uiLinkButton(c, s.tr(i18n.NavLogs))
@@ -337,7 +336,7 @@ func (s *State) ensureHomepageCustom() {
 // viewLaunchCustomHomepage 绘制自定义 Markdown 文本主页（按行展示）。
 func (s *State) viewLaunchCustomHomepage(c *ui.Context) {
 	s.ensureHomepageCustom()
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	uiCard(c, s.tr(i18n.HomeCustomHomepage), func() {
 		switch {
 		case s.homepageCustomLoading:

@@ -59,7 +59,7 @@ func uiCard(c *ui.Context, title string, children func()) {
 
 // uiCardWithIcon 同 uiCard，并指定标题前的像素图标。
 func uiCardWithIcon(c *ui.Context, icon pixelIcon, title string, children func()) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	card := ui.Column(c).FillWidth().Background(tk.BgContainer).Border(1, tk.BorderSecondary).
 		Radius(18).Padding(12, 14, 12, 14).Gap(7).Transition(motion.Theme).
 		Shadow(0, 10, 26, -18, cardShadow(tk))
@@ -74,7 +74,7 @@ func uiCardWithIcon(c *ui.Context, icon pixelIcon, title string, children func()
 // uiCardInk 绘制反白卡片：以草墨主色作底、主题底色作字；
 // 浅色下是墨底白字，深色下自动反转为纸底墨字；右下角叠一枚像素草叶水印。
 func uiCardInk(c *ui.Context, title string, children func()) ui.Element {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	fg := tk.BgBase
 	ink := tk.Text.Mix(tk.Primary, 0.18)
 	card := ui.Column(c).FillWidth().Background(ink).Radius(18).Padding(12, 14, 12, 14).Gap(7).
@@ -93,7 +93,7 @@ func uiCardInk(c *ui.Context, title string, children func()) ui.Element {
 
 // uiCardTitle 绘制卡片标题：像素图标 + 无衬线小标题 + 像素虚线延长线。
 func uiCardTitle(c *ui.Context, icon pixelIcon, title string, color ui.Color) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		mark := ui.Box(c).Size(14, 14).Shrink(0)
 		markColor := mark.AnimateColor("card-dot", tk.Primary, motion.ThemeColor)
@@ -207,7 +207,7 @@ func drawGrassTuft(p *ui.Painter, r ui.Rect, color ui.Color) {
 
 // uiButton 是胶囊主按钮：主题色底、白字、全圆角。
 func uiButton(c *ui.Context, label string, height float32) ui.Element {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	return motion.Pressable(action.Button(c, label, action.ButtonProps{Variant: action.Primary}).
 		Height(height).Radius(999).FontSize(11.5).FontWeight(600).LetterSpacing(0.5).
 		Transition(motion.ButtonFade).Shadow(0, 6, 14, -8, tint(tk.Primary, 0.42)))
@@ -215,7 +215,7 @@ func uiButton(c *ui.Context, label string, height float32) ui.Element {
 
 // uiPlayButton 是带像素播放三角的胶囊主按钮，用于启动动作。
 func uiPlayButton(c *ui.Context, label string, height float32) ui.Element {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	b := action.StyleButton(c, ui.ButtonBase(c), "", action.ButtonProps{Variant: action.Primary}).
 		Height(height).Radius(999).PaddingX(16).Gap(5).Transition(motion.ButtonFade).
 		Shadow(0, 6, 14, -8, tint(tk.Primary, 0.42))
@@ -238,7 +238,7 @@ func uiButtonSecondary(c *ui.Context, label string) ui.Element {
 
 // uiDangerButton 是弹窗的危险确认按钮：沿用 Lobe Button 的默认尺寸与形状，底色换成错误色。
 func uiDangerButton(c *ui.Context, label string) ui.Element {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	b := action.StyleButton(c, ui.ButtonBase(c), label, action.ButtonProps{Variant: action.Primary})
 	bg := tk.Error
 	switch {
@@ -252,7 +252,7 @@ func uiDangerButton(c *ui.Context, label string) ui.Element {
 
 // uiLinkButton 是主色下划线文本按钮。
 func uiLinkButton(c *ui.Context, label string) ui.Element {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	b := ui.ButtonBase(c).Row().AlignItems(ui.Center).Padding(1, 0).Radius(2).Cursor(ui.CursorPointer)
 	fg := tk.Primary
 	if b.Hovered() {
@@ -266,31 +266,31 @@ func uiLinkButton(c *ui.Context, label string) ui.Element {
 
 // uiHint 是 11px 的三级说明文字。
 func uiHint(c *ui.Context, text string) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Text(c, text).FontSize(11).TextColor(tk.TextTertiary).LineHeight(1.7)
 }
 
 // uiLabel 是 11.5px 的表单标签。
 func uiLabel(c *ui.Context, text string) ui.Element {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	return ui.Text(c, text).FontSize(11.5).TextColor(tk.TextSecondary)
 }
 
 // uiValue 是 11.5px 的只读值文字。
 func uiValue(c *ui.Context, text string) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Text(c, text).FontSize(11.5).TextColor(tk.TextSecondary).LineHeight(1.7)
 }
 
 // uiDivider 绘制分节内的细分隔线。
 func uiDivider(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Box(c).FillWidth().Height(1).Background(tk.BorderSecondary)
 }
 
 // uiErrorBanner 在页面顶部显示最近一次操作错误。
 func (s *State) uiErrorBanner(c *ui.Context) ui.Element {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	if s.LastError == "" {
 		return ui.Box(c).Height(0)
 	}
@@ -302,7 +302,7 @@ func (s *State) uiErrorBanner(c *ui.Context) ui.Element {
 
 // uiAvatar 绘制圆形首字头像：主题色浅底、主色字、无描边。
 func uiAvatar(c *ui.Context, name string, size float32) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Row(c).Size(size, size).AlignItems(ui.Center).Justify(ui.Center).Radius(size/2).
 		Background(tk.PrimaryFillTertiary).Border(1, tk.PrimaryBorder).Shrink(0).Transition(motion.Theme).Children(func() {
 		ui.Text(c, firstRune(name)).FontSize(size * 0.38).FontWeight(700).TextColor(tk.PrimaryText)
@@ -311,7 +311,7 @@ func uiAvatar(c *ui.Context, name string, size float32) {
 
 // uiTitleButton 是标题栏上的圆形图标按钮：悬停时浅底、墨色图标。
 func uiTitleButton(c *ui.Context, icon *ui.SVG, size float32) ui.Element {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	b := ui.ButtonBase(c).Row().Size(size, size).AlignItems(ui.Center).Justify(ui.Center).
 		Radius(999).Cursor(ui.CursorPointer).Transition(motion.Fade)
 	fg := tk.TextSecondary

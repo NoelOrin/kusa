@@ -237,6 +237,8 @@ type Commands struct {
 	ExportCrashReport func(ctx context.Context, req CrashReportRequest) (string, error)
 	// CopyCrashReport 把完整崩溃日志写入剪贴板。
 	CopyCrashReport func(ctx context.Context, req CrashReportRequest) error
+	// ListCrashes 读取持久化的崩溃摘要（含早期未记录 Cause 的日志补全诊断）。
+	ListCrashes func(ctx context.Context) ([]CrashView, error)
 	// ExportSettings 导出当前启动器设置 JSON 到目标路径。
 	ExportSettings func(ctx context.Context, dest string) error
 	// ImportSettings 从 JSON 文件导入设置并应用。

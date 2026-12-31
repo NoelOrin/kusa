@@ -8,8 +8,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,8 +54,6 @@ type ModInfo struct {
 	FileName string
 	// JarPath 是 mod 文件路径。
 	JarPath string
-	// SHA256 是文件内容的十六进制摘要。
-	SHA256 string
 	// ModID 是 mod 唯一标识。
 	ModID string
 	// Name 是展示名。
@@ -77,22 +73,11 @@ type ModInfo struct {
 // ErrNotAMod 表示文件里没有可识别的 mod 元数据。
 var ErrNotAMod = errors.New("mods: 非 mod 文件")
 
-// ParseJar 解析单个 mod jar 的元数据并计算文件 SHA256。
+// ParseJar 解析单个 mod jar 的元数据。
 func ParseJar(ctx context.Context, path string) (ModInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return ModInfo{}, fmt.Errorf("mods: 解析已取消: %w", err)
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return ModInfo{}, fmt.Errorf("mods: 打开 %s 失败: %w", path, err)
-	}
-	defer f.Close()
-
-	hasher := sha256.New()
-	if _, err := io.Copy(hasher, f); err != nil {
-		return ModInfo{}, fmt.Errorf("mods: 计算 %s 摘要失败: %w", path, err)
-	}
-
 	zr, err := zip.OpenReader(path)
 	if err != nil {
 		return ModInfo{}, fmt.Errorf("mods: 打开 zip %s 失败: %w", path, err)
@@ -105,7 +90,6 @@ func ParseJar(ctx context.Context, path string) (ModInfo, error) {
 	}
 	info.FileName = filepath.Base(path)
 	info.JarPath = path
-	info.SHA256 = hex.EncodeToString(hasher.Sum(nil))
 	info.Disabled = strings.HasSuffix(path, ".disabled")
 	return info, nil
 }

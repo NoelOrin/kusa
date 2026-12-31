@@ -7,7 +7,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 )
@@ -41,7 +40,7 @@ func (s *State) toggleLogLevel(level string) {
 
 // logLevelChips 绘制日志级别过滤行。
 func (s *State) logLevelChips(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
 		uiLabel(c, s.tr(i18n.LogsLevelFilter))
 		ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
@@ -126,7 +125,7 @@ func (s *State) applyLogSettings() {
 
 // sessionsCard 绘制运行中游戏会话列表与进程/运行栈操作。
 func (s *State) sessionsCard(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	uiCard(c, s.tr(i18n.SessionsTitle), func() {
 		if len(s.Sessions) == 0 {
 			uiHint(c, s.tr(i18n.SessionsEmpty))

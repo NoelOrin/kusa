@@ -74,6 +74,60 @@ jobs:
           cache-dependency-path: go.sum
       - run: bash scripts/go-test-e2e-shard.sh ${{ matrix.shard }} 5
 
+  benchmark:
+    name: benchmark
+    timeout-minutes: 30
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Resolve reference branch
+        id: ref
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ "$version" == *-alpha.* ]]; then
+            branch=develop
+          else
+            branch=release
+          fi
+          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+      - name: Fetch benchmark history
+        shell: bash
+        run: bash scripts/benchmark-history.sh fetch benchmark-history.json
+      - name: Run benchmarks
+        shell: bash
+        run: bash scripts/benchmark-run.sh benchmark-raw.txt
+      - name: Compare benchmark results
+        shell: bash
+        env:
+          BENCH_BRANCH: ${{ steps.ref.outputs.branch }}
+        run: |
+          python3 scripts/benchmark-report.py report \
+            --raw benchmark-raw.txt \
+            --history benchmark-history.json \
+            --branch "${BENCH_BRANCH}" \
+            --commit "${GITHUB_SHA}" \
+            --run-id "${GITHUB_RUN_ID}" \
+            --result benchmark-result.json \
+            --markdown benchmark-report.md
+      - name: Publish benchmark summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f benchmark-report.md ]; then
+            cat benchmark-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: benchmark-notes
+          path: benchmark-report.md
+          if-no-files-found: warn
+
   # 打包不依赖 lint/test，与检查并行跑以缩短关键路径。
   build:
     name: package ${{ matrix.goos }}/${{ matrix.goarch }}
@@ -180,7 +234,7 @@ jobs:
 
   publish:
     name: publish GitHub Release
-    needs: [lint, test, e2e, build]
+    needs: [lint, test, e2e, benchmark, build]
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
@@ -190,7 +244,12 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
+          pattern: kusa-*
           merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: benchmark-notes
+          path: benchmark-notes
       - name: Resolve channel
         id: channel
         shell: bash
@@ -224,6 +283,7 @@ jobs:
         shell: bash
         env:
           CHANNEL: ${{ steps.channel.outputs.channel }}
+          BENCHMARK_NOTES: benchmark-notes/benchmark-report.md
         run: |
           notes=$(mktemp)
           bash scripts/release-notes.sh "$GITHUB_REF_NAME" "$CHANNEL" > "$notes"

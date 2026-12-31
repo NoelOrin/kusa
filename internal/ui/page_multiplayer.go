@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 )
@@ -21,7 +20,7 @@ type ServerDraft struct {
 
 // viewMultiplayer 绘制联机大厅：EasyTier 组网、房间开发中提示与服务器列表。
 func (s *State) viewMultiplayer(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	s.autoPingServers()
 	uiCard(c, s.tr(i18n.ToolsLobbyTitle), func() {
 		s.tunnelControls(c)
@@ -108,7 +107,7 @@ func (s *State) viewMultiplayer(c *ui.Context) {
 
 // tunnelControls 绘制 EasyTier 组网输入与启动按钮。
 func (s *State) tunnelControls(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	status := s.tr(i18n.ToolsTunnelStopped)
 	color := tk.TextTertiary
 	if s.Tunnel.Running {

@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/mc/launch/analysis"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -12,6 +11,7 @@ import (
 
 // viewCrash 绘制崩溃分析页：崩溃摘要、原因与日志文件定位。
 func (s *State) viewCrash(c *ui.Context) {
+	s.ensureCrashes()
 	if len(s.Crashes) == 0 {
 		uiCard(c, s.tr(i18n.NavCrash), func() {
 			uiHint(c, s.tr(i18n.CrashEmpty))
@@ -41,7 +41,7 @@ func (s *State) viewCrash(c *ui.Context) {
 						limit = 10
 					}
 					for _, ev := range crash.Evidence[:limit] {
-						ui.Text(c, ev).FontSize(11).TextColor(lobetheme.TokensOf(c).TextSecondary).SingleLine()
+						ui.Text(c, ev).FontSize(11).TextColor(tokens(c).TextSecondary).SingleLine()
 					}
 				})
 			}

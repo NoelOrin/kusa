@@ -81,6 +81,12 @@ section "测试" "$tests"
 section "构建与 CI" "$cis"
 section "其他" "$others"
 
+if [[ -n "${BENCHMARK_NOTES:-}" && -f "${BENCHMARK_NOTES}" && -s "${BENCHMARK_NOTES}" ]]; then
+  echo
+  cat "${BENCHMARK_NOTES}"
+  echo
+fi
+
 if [[ -n "$prev" ]]; then
   echo "**完整变更**: https://github.com/${repo}/compare/${prev}...${tag}"
 else

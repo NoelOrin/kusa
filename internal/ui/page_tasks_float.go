@@ -5,12 +5,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 )
 
 // floatingTasksButton 在右下角显示正在运行的任务入口。
 func (s *State) floatingTasksButton(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	b := ui.ButtonBase(c).Row().Absolute().Right(18).Bottom(16).ZIndex(5).
 		Height(34).PaddingX(12).Radius(999).Gap(6).AlignItems(ui.Center).
 		Background(tk.Primary).Cursor(ui.CursorPointer)

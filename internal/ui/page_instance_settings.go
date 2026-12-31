@@ -7,7 +7,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/mc/memory"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -15,7 +14,7 @@ import (
 
 // viewInstanceSettings 绘制实例设置页：基本设置、导出/删除/重命名与 mod 列表。
 func (s *State) viewInstanceSettings(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	inst, ok := s.selectedInstanceView()
 	if !ok {
 		uiCard(c, s.tr(i18n.NavInstanceSettings), func() {
@@ -322,7 +321,7 @@ func (s *State) viewInstanceSettings(c *ui.Context) {
 
 // viewInstanceScreenshotsCard 绘制截图卡片：列表、预览与删除。
 func (s *State) viewInstanceScreenshotsCard(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	uiCard(c, s.tr(i18n.InstanceScreenshots), func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {
 			openDir := uiButtonSecondary(c, s.tr(i18n.ActionOpenFolder))
@@ -363,7 +362,7 @@ func (s *State) viewInstanceScreenshotsCard(c *ui.Context) {
 
 // viewInstanceMaintenanceCard 绘制版本与维护卡片：展示当前版本并可重装/更新。
 func (s *State) viewInstanceMaintenanceCard(c *ui.Context, inst InstanceView) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	uiCard(c, s.tr(i18n.InstanceMaintenance), func() {
 		version := inst.GameVersion
 		if version == "" {
@@ -387,7 +386,7 @@ func (s *State) viewInstanceMaintenanceCard(c *ui.Context, inst InstanceView) {
 
 // viewInstancePacksCard 绘制资源包或光影包卡片：导入、打开目录、列表与删除。
 func (s *State) viewInstancePacksCard(c *ui.Context, kind string, titleKey i18n.Key) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	list := s.InstancePacks[kind]
 	uiCard(c, s.tr(titleKey), func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Gap(8).Children(func() {

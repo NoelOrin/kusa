@@ -3,7 +3,6 @@ package ui
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 	"github.com/NoelOrin/kusa/internal/ui/motion"
@@ -12,7 +11,7 @@ import (
 // sidebarLaunch 绘制侧栏顶部常驻的紧凑启动卡：当前实例（点击进入实例选择）与启动按钮；
 // 左上角账号头像仍可进入账号页。所有页面保持同一高度，切换标签时不移动。
 func (s *State) sidebarLaunch(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	fg := tk.PrimaryForeground
 	ui.Column(c).FillWidth().Padding(8, 12, 2, 12).Children(func() {
 		card := ui.Column(c).FillWidth().Background(tk.Primary).Radius(16).
@@ -81,7 +80,7 @@ func (s *State) sidebarLaunch(c *ui.Context) {
 
 // sidebarLaunchButton 绘制启动卡里的白色胶囊按钮：墨色圆形播放图标 + 启动或下载标签。
 func (s *State) sidebarLaunchButton(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	label := s.tr(i18n.ActionLaunch)
 	if len(s.Instances) == 0 {
 		label = s.tr(i18n.ActionDownloadGame)

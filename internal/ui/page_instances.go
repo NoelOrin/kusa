@@ -10,7 +10,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 	"github.com/NoelOrin/kusa/internal/ui/motion"
@@ -27,7 +26,7 @@ type InstanceDraft struct {
 // instanceListRow 绘制一行实例：左侧为选择区（含收藏标记、版本/加载器/分组信息、运行中标签与右键菜单），
 // 右侧为快捷启动/停止按钮。
 func (s *State) instanceListRow(c *ui.Context, inst InstanceView, active bool, onSelect func()) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		b := ui.ButtonBase(c).Row().Grow(1).Basis(0).Padding(7, 10, 7, 10).Radius(12).
 			Background(tk.FillTertiary).AlignItems(ui.Center).Gap(10).Cursor(ui.CursorPointer).
@@ -174,7 +173,7 @@ func (s *State) instanceListRow(c *ui.Context, inst InstanceView, active bool, o
 
 // viewInstances 绘制实例选择页右侧：多实例分组列表、当前实例概览与新建实例。
 func (s *State) viewInstances(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	s.ensureMinecraftVersions()
 
 	uiCard(c, s.tr(i18n.NavInstances), func() {
@@ -446,7 +445,7 @@ func (s *State) viewInstances(c *ui.Context) {
 
 // detailRow 绘制「标签 — 值」的一行概览信息。
 func (s *State) detailRow(c *ui.Context, labelKey i18n.Key, value string) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Padding(7, 0).
 		BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
 		ui.Text(c, s.tr(labelKey)).FontSize(8).LetterSpacing(1).Font(monoFont).

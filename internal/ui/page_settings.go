@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/field"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/config"
 	"github.com/NoelOrin/kusa/internal/event"
@@ -49,7 +48,7 @@ func (s *State) viewSetup(c *ui.Context) {
 
 // viewSetupLaunch 绘制启动选项子页：当前实例与启动入口。
 func (s *State) viewSetupLaunch(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	uiCard(c, s.tr(i18n.SetupLaunchTitle), func() {
 		inst, ok := s.selectedInstanceView()
 		if !ok {
@@ -133,7 +132,7 @@ func (s *State) viewSetupLaunch(c *ui.Context) {
 // viewSetupJava 绘制 Java 管理子页：默认 Java、运行时列表与下载。
 func (s *State) viewSetupJava(c *ui.Context) {
 	s.loadJava()
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	isDefault := func(rt JavaView) bool {
 		return s.Settings.JavaPath != "" && filepath.Clean(s.Settings.JavaPath) == filepath.Clean(rt.Path)
 	}
@@ -399,7 +398,7 @@ func (s *State) viewSetupMisc(c *ui.Context) {
 // viewSetupAbout 绘制软件信息子页。
 func (s *State) viewSetupAbout(c *ui.Context) {
 	uiCard(c, s.tr(i18n.SetupAboutTitle), func() {
-		tk := lobetheme.TokensOf(c)
+		tk := tokens(c)
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 			brandSeal(c, 44)
 			ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
@@ -577,7 +576,7 @@ func (s *State) saveRow(c *ui.Context) {
 // themeControl 绘制主题选择：内置色板按固定顺序排列，自定义主题按名排在后面；
 // 每个选项显示主色色块与展示名，点选后写回设置草稿，保存后生效。
 func (s *State) themeControl(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	ui.Row(c).FillWidth().Wrap().Gap(7).Children(func() {
 		for _, spec := range s.themeOptions() {
 			selected := s.SettingsDraft.ThemeName == spec.Name

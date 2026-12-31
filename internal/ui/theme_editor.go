@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/theme"
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
@@ -267,7 +266,7 @@ func (s *State) chooseThemeBackground() {
 
 // viewThemeEditor 绘制自定义主题编辑器卡片内容。
 func (s *State) viewThemeEditor(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	uiHint(c, s.tr(i18n.ThemeCustomHint))
 
 	s.formField(c, i18n.ThemeCustomName, func() {

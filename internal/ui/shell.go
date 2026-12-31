@@ -14,7 +14,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/layout"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 	"github.com/NoelOrin/kusa/internal/ui/motion"
@@ -211,7 +210,7 @@ func (s *State) View(c *ui.Context) {
 	s.refreshLiveState()
 	s.applyTheme(c)
 	s.registerShortcuts(c)
-	tk := lobetheme.TokensOf(c)
+	tk := beginFrameTokens(c)
 	s.beatTheme(tk)
 
 	root := ui.Column(c).Fill().Background(tk.BgBase).
@@ -275,7 +274,7 @@ func (s *State) titleText() string {
 
 // pageHeader 绘制页面抬头：主色圆点 + 英文路径眉题，页面名与灰色续句组成两行大标题。
 func (s *State) pageHeader(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	tab := s.railTab()
 	tabKey := tabLabelKey(tab)
 	pageKey := LabelKey(s.Page)

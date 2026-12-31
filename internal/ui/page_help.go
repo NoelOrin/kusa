@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 )
@@ -29,7 +28,7 @@ func helpLinks() []helpLink {
 
 // viewHelp 绘制帮助页：内置主题文本与真实项目/反馈链接。
 func (s *State) viewHelp(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	for _, id := range i18n.HelpTopicIDs() {
 		id := id
 		uiCard(c, s.tr(i18n.HelpTopicTitleKey(id)), func() {

@@ -104,11 +104,14 @@ func TestCrashDiagnosisPersistedAndBackfilled(t *testing.T) {
 		Cause: analysis.CauseOutOfMemory, Evidence: []string{"OutOfMemoryError: Java heap space"},
 		LogPath: logPath,
 	})
-	a.loadCrashes()
-	if len(a.UI.Crashes) == 0 {
+	crashes, err := a.cmdListCrashes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(crashes) == 0 {
 		t.Fatal("expected persisted crash")
 	}
-	c := a.UI.Crashes[len(a.UI.Crashes)-1]
+	c := crashes[len(crashes)-1]
 	if c.Cause != string(analysis.CauseOutOfMemory) || len(c.Evidence) == 0 || c.LogPath != logPath {
 		t.Fatalf("crash view missing diagnosis: %+v", c)
 	}
@@ -117,9 +120,12 @@ func TestCrashDiagnosisPersistedAndBackfilled(t *testing.T) {
 		[]byte(`{"at":1,"instance":"old","reason":"exit code 1","logPath":"`+logPath+`"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a.loadCrashes()
+	crashes, err = a.cmdListCrashes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	foundLegacy := false
-	for _, cr := range a.UI.Crashes {
+	for _, cr := range crashes {
 		if cr.Instance == "old" {
 			foundLegacy = true
 			if cr.Cause != string(analysis.CauseOutOfMemory) || len(cr.Evidence) == 0 {
@@ -128,6 +134,6 @@ func TestCrashDiagnosisPersistedAndBackfilled(t *testing.T) {
 		}
 	}
 	if !foundLegacy || !strings.Contains(c.LogPath, "session.log") {
-		t.Fatalf("legacy crash missing: %+v", a.UI.Crashes)
+		t.Fatalf("legacy crash missing: %+v", crashes)
 	}
 }

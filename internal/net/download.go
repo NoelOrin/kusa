@@ -79,9 +79,13 @@ type Downloader struct {
 	Limiter *quota.Limiter
 	// Log 是可选的结构化日志器。
 	Log *slog.Logger
+	// VerifyCachePath 是校验缓存文件路径；为空时只在进程内缓存，不落盘。
+	VerifyCachePath string
 
 	managerOnce sync.Once
 	manager     *queue.Manager
+	verifyOnce  sync.Once
+	verify      *verifyCache
 }
 
 // New 构造一个下载器。
@@ -130,7 +134,7 @@ func (d *Downloader) Download(ctx context.Context, task Task) error {
 		})
 	}
 
-	if ok, err := verifyFile(task); ok {
+	if ok, err := d.verifyFile(task); ok {
 		size := task.Size
 		if size <= 0 {
 			if info, statErr := os.Stat(task.Dest); statErr == nil {
@@ -149,13 +153,17 @@ func (d *Downloader) Download(ctx context.Context, task Task) error {
 	}
 
 	d.initManager()
-	return d.manager.Run(ctx, []queue.Task{{
+	if err := d.manager.Run(ctx, []queue.Task{{
 		Dest: task.Dest,
 		Size: task.Size,
 		Execute: func(runCtx context.Context, report func(int64)) error {
 			return d.fetchAll(runCtx, urls, task, lim, report)
 		},
-	}}, emitQueue)
+	}}, emitQueue); err != nil {
+		return err
+	}
+	d.rememberVerified(task)
+	return nil
 }
 
 // candidateURLs 生成去重后的候选地址列表；显式 Sources 不重排。
@@ -468,7 +476,8 @@ func (d *Downloader) client() *http.Client {
 // verifyFile 判断已有文件是否满足任务要求。
 //
 // 返回 (false, nil) 表示需要下载；返回 error 表示连判断都做不到。
-func verifyFile(task Task) (bool, error) {
+// 文件大小与修改时间未变且通过过 SHA1 校验时直接复用缓存结果，避免每次启动重读整份文件。
+func (d *Downloader) verifyFile(task Task) (bool, error) {
 	info, err := os.Stat(task.Dest)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -485,12 +494,22 @@ func verifyFile(task Task) (bool, error) {
 	if task.SHA1 == "" {
 		return true, nil
 	}
+	cache := d.verifyState()
+	size, mtime := info.Size(), info.ModTime().UnixNano()
+	if cache.lookup(task.Dest, size, mtime, task.SHA1) {
+		return true, nil
+	}
 
 	sum, err := sha1File(task.Dest)
 	if err != nil {
 		return false, err
 	}
-	return equalFold(sum, task.SHA1), nil
+	if !equalFold(sum, task.SHA1) {
+		cache.forget(task.Dest)
+		return false, nil
+	}
+	cache.record(task.Dest, size, mtime, sum)
+	return true, nil
 }
 
 func sha1File(path string) (string, error) {

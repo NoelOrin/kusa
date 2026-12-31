@@ -119,6 +119,7 @@ func (a *App) buildCommands() ui.Commands {
 		ExportStack:              a.cmdExportStack,
 		ExportCrashReport:        a.cmdExportCrashReport,
 		CopyCrashReport:          a.cmdCopyCrashReport,
+		ListCrashes:              a.cmdListCrashes,
 		ExportSettings:           a.cmdExportSettings,
 		ImportSettings:           a.cmdImportSettings,
 		ListFeedback:             a.cmdListFeedback,

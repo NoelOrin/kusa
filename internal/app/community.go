@@ -2,8 +2,6 @@ package app
 
 import (
 	"context"
-	"crypto/sha1"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -179,15 +177,14 @@ func (a *App) cmdCheckModUpdates(ctx context.Context, instanceName string) ([]ui
 		if strings.HasPrefix(name, ".") || strings.HasSuffix(strings.ToLower(name), ".disabled") || !strings.HasSuffix(strings.ToLower(name), ".jar") {
 			continue
 		}
-		data, readErr := os.ReadFile(filepath.Join(layout.ModsDir, name))
-		if readErr != nil {
+		sum, murmur, hashErr := comp.FingerprintFile(filepath.Join(layout.ModsDir, name))
+		if hashErr != nil {
 			continue
 		}
-		sum := sha1.Sum(data)
 		locals = append(locals, comp.LocalModFile{
 			FileName: name,
-			SHA1:     hex.EncodeToString(sum[:]),
-			Murmur2:  strconv.FormatUint(uint64(comp.Murmur2Fingerprint(data)), 10),
+			SHA1:     sum,
+			Murmur2:  strconv.FormatUint(uint64(murmur), 10),
 		})
 	}
 	if len(locals) == 0 {
@@ -260,16 +257,37 @@ func modrinthLoader(versionID string) string {
 	}
 }
 
-// instanceLoaderID 从实例版本清单（继承链与库）推断依赖解析使用的加载器标识。
-func (a *App) instanceLoaderID(ctx context.Context, name string) string {
-	manifest, err := a.loadManifest(ctx, name)
-	if err != nil {
-		return ""
+// instanceVersionInfo 沿本地版本清单继承链一次推导实例的原版版本与加载器标识。
+// 原版版本与 localGameVersion 的本地结果一致；加载器从继承链各清单的库顺序推断，
+// 与合并后清单的库顺序相同。全程只读本地文件，不会为缺失的父版本发起网络请求。
+func (a *App) instanceVersionInfo(name string) (gameVersion, loaderID string) {
+	current := name
+	var libs []version.Library
+	for i := 0; i < 16 && current != ""; i++ {
+		path := filepath.Join(a.Root, "versions", current, current+".json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return current, loaderFromLibraries(libs)
+		}
+		var manifest version.Manifest
+		if json.Unmarshal(data, &manifest) != nil {
+			return current, loaderFromLibraries(libs)
+		}
+		libs = append(libs, manifest.Libraries...)
+		if manifest.GameVersion != "" {
+			return manifest.GameVersion, loaderFromLibraries(libs)
+		}
+		if manifest.InheritsFrom == "" || manifest.InheritsFrom == current {
+			return current, loaderFromLibraries(libs)
+		}
+		current = manifest.InheritsFrom
 	}
-	if id := modrinthLoader(manifest.InheritsFrom); id != "" {
-		return id
-	}
-	for _, lib := range manifest.Libraries {
+	return name, loaderFromLibraries(libs)
+}
+
+// loaderFromLibraries 从合并后的库列表推断依赖解析使用的加载器标识。
+func loaderFromLibraries(libraries []version.Library) string {
+	for _, lib := range libraries {
 		lower := strings.ToLower(lib.Name)
 		switch {
 		case strings.Contains(lower, "fabric-loader"):

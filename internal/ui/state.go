@@ -150,6 +150,9 @@ type State struct {
 	hiddenByLaunch bool
 	// revealHidden 表示 F12 临时显示被隐藏的页面。
 	revealHidden bool
+	// 窗口快捷键闭包按窗口上下文预构建一次，之后每帧复用，避免重复分配闭包。
+	shortcutCtx *ui.Context
+	shortcuts   []windowShortcut
 	// drops 是窗口文件拖放到 UI 帧的投递通道。
 	drops chan []string
 	// SettingsDraft 是设置页的可编辑草稿。
@@ -206,6 +209,7 @@ type State struct {
 
 	// 版本与加载器版本下拉状态。
 	MinecraftVersions     []VersionOptionView
+	versionCache          versionListCache
 	VersionsLoading       bool
 	VersionsErr           string
 	versionsLoaded        bool
@@ -322,6 +326,9 @@ type State struct {
 	results chan asyncResult
 	// logs 是启动输出的环形缓冲。
 	logs *LogRing
+	// 崩溃摘要按需加载状态：首次进入崩溃页或日志页时异步读取。
+	crashesLoaded  bool
+	crashesLoading bool
 	// settingsSeen 记录上次同步到草稿的配置快照。
 	settingsSeen SettingsView
 	// tabHover 是上一帧悬停的一级标签下标；-1 表示没有悬停。
@@ -529,20 +536,25 @@ type navGroup struct {
 	pages []Page
 }
 
-// navGroups 返回指定主标签的子页分组，保持目录顺序。
-func navGroups(tab Tab) []navGroup {
-	var out []navGroup
+// navGroupsByTab 是按主标签分组的二级导航；pageCatalog 是静态表，只在包初始化时构建一次。
+var navGroupsByTab = buildNavGroups()
+
+// buildNavGroups 按 pageCatalog 的目录顺序为每个主标签生成分组。
+func buildNavGroups() map[Tab][]navGroup {
+	groups := make(map[Tab][]navGroup)
 	for _, info := range pageCatalog {
-		if info.tab != tab {
-			continue
+		list := groups[info.tab]
+		if len(list) == 0 || list[len(list)-1].key != info.group {
+			list = append(list, navGroup{key: info.group})
 		}
-		if len(out) == 0 || out[len(out)-1].key != info.group {
-			out = append(out, navGroup{key: info.group})
-		}
-		out[len(out)-1].pages = append(out[len(out)-1].pages, info.page)
+		list[len(list)-1].pages = append(list[len(list)-1].pages, info.page)
+		groups[info.tab] = list
 	}
-	return out
+	return groups
 }
+
+// navGroups 返回指定主标签的子页分组（共享只读切片，调用方不要修改）。
+func navGroups(tab Tab) []navGroup { return navGroupsByTab[tab] }
 
 // tr 是取文案的简写。
 func (s *State) tr(key i18n.Key) string { return s.Tr.T(key) }

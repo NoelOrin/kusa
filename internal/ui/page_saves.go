@@ -8,14 +8,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"github.com/NoelOrin/kusa/internal/ui/i18n"
 )
 
 // viewSaves 绘制存档管理页：当前实例的存档列表与导入。
 func (s *State) viewSaves(c *ui.Context) {
-	tk := lobetheme.TokensOf(c)
+	tk := tokens(c)
 	if s.SelectedInstance == "" {
 		uiCard(c, s.tr(i18n.SavesTitle), func() {
 			uiHint(c, s.tr(i18n.InstancesSelectHint))
